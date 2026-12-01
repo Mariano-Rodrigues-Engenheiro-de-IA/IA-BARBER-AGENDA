@@ -116,7 +116,7 @@ export default function ClientBriefing() {
     return (
       <div className="mx-auto max-w-2xl">
         <div className="glass-card p-8 text-center space-y-4">
-          <h1 className="text-2xl font-bold">Olá dono de barbearia! 👋</h1>
+          <h1 className="text-2xl font-bold text-foreground">Olá dono de barbearia! 👋</h1>
           <p className="text-muted-foreground">Pronto para levar o nível da sua barbearia?</p>
           <p className="text-sm text-muted-foreground">
             São {TOTAL_STEPS} etapas. Suas respostas ficam salvas: você pode parar e continuar depois.
@@ -143,7 +143,7 @@ export default function ClientBriefing() {
         <div className="glass-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <h1 className="text-xl font-bold">Formulário preenchido</h1>
+              <h1 className="text-xl font-bold text-foreground">Formulário preenchido</h1>
               <p className="text-sm text-muted-foreground">Copie o texto abaixo com todas as suas respostas.</p>
             </div>
             <div className="flex gap-2">
@@ -191,7 +191,7 @@ export default function ClientBriefing() {
 
       <div className="glass-card p-6 space-y-5">
         <div>
-          <h1 className="text-xl font-bold">{current.title}</h1>
+          <h1 className="text-xl font-bold text-foreground">{current.title}</h1>
           <p className="text-sm text-muted-foreground">{current.subtitle}</p>
         </div>
 
@@ -338,7 +338,7 @@ function FieldView({
       {plans.map((plan, idx) => (
         <div key={idx} className="rounded-lg border border-border p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="font-semibold">Plano {idx + 1}</h4>
+            <h4 className="font-semibold text-foreground">Plano {idx + 1}</h4>
             <Button type="button" variant="ghost" size="icon" disabled={readOnly} title="Remover plano"
               onClick={() => setPlans(plans.filter((_, i) => i !== idx))}>
               <Trash2 className="w-4 h-4" />
