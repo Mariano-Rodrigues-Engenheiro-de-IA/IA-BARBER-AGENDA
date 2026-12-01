@@ -1324,6 +1324,7 @@ export type Database = {
           uazapi_url: string | null
           updated_at: string
           visibility: string
+          webhook_secret: string | null
           whatsapp_number: string | null
         }
         ComputedFields: never
@@ -1382,6 +1383,7 @@ export type Database = {
           uazapi_url?: string | null
           updated_at?: string
           visibility?: string
+          webhook_secret?: string | null
           whatsapp_number?: string | null
         }
         Update: {
@@ -1439,6 +1441,7 @@ export type Database = {
           uazapi_url?: string | null
           updated_at?: string
           visibility?: string
+          webhook_secret?: string | null
           whatsapp_number?: string | null
         }
         Relationships: []

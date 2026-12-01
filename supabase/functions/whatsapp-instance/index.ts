@@ -35,6 +35,66 @@ async function uaz(url: string, token: string, path: string, init: RequestInit =
   return { ok: res.ok, status: res.status, data };
 }
 
+const onlyDigits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+
+/** Número conectado, lido da resposta de /instance/status (mesmos campos
+ * que o CRM-BARBER já usa). Só devolve quando a instância está conectada. */
+function connectedPhoneFromStatus(data: any): string | null {
+  if (!data || typeof data !== "object") return null;
+  const inst = data.instance && typeof data.instance === "object" ? data.instance : null;
+  const st = data.status && typeof data.status === "object" ? data.status : null;
+  const connected = st?.connected === true || inst?.status === "connected" || data.status === "connected";
+  if (!connected) return null;
+  const raw =
+    (typeof inst?.owner === "string" && inst.owner) ||
+    (typeof st?.jid === "string" && st.jid) ||
+    (typeof data.phone === "string" && data.phone) ||
+    (typeof data.wid === "string" && data.wid) ||
+    (typeof inst?.phone === "string" && inst.phone) ||
+    null;
+  if (!raw) return null;
+  const digits = onlyDigits(String(raw).split("@")[0]?.split(":")[0]);
+  return digits.length >= 10 ? digits : null;
+}
+
+/** Grava tenants.whatsapp_number da conta de aluno com o número conectado.
+ * Recusa (sem gravar) se outra empresa já usa um número que o roteamento do
+ * webhook trataria como o mesmo (ele compara os últimos 8 dígitos). */
+async function syncConnectedNumber(admin: any, tenant: any, statusData: any): Promise<Record<string, unknown> | undefined> {
+  const phone = connectedPhoneFromStatus(statusData);
+  if (!phone) return undefined;
+  const current = onlyDigits(tenant.whatsapp_number);
+  if (current === phone) return { number: phone, saved: true };
+
+  const { data: others, error: othersErr } = await admin
+    .from("tenants")
+    .select("id, whatsapp_number")
+    .neq("id", tenant.id)
+    .not("whatsapp_number", "is", null);
+  if (othersErr) return { number: phone, saved: false, error: "Não foi possível verificar o número." };
+  const tail = phone.slice(-8);
+  const conflict = (others ?? []).some((t: any) => {
+    const d = onlyDigits(t.whatsapp_number);
+    return d.length >= 8 && d.slice(-8) === tail;
+  });
+  if (conflict) {
+    console.warn(`[whatsapp-instance] número ${phone} da conta de aluno ${tenant.id} conflita com outra empresa — não gravado.`);
+    return { number: phone, saved: false, conflict: true, error: "Este número já está em uso em outra conta. Fale com o suporte." };
+  }
+
+  const { error: upErr } = await admin.from("tenants").update({ whatsapp_number: phone }).eq("id", tenant.id);
+  if (upErr) {
+    console.error(`[whatsapp-instance] falha ao gravar número ${phone} em ${tenant.id}: ${upErr.message}`);
+    return { number: phone, saved: false, error: "Não foi possível gravar o número. Fale com o suporte." };
+  }
+  await admin.from("audit_logs").insert({
+    tenant_id: tenant.id, actor_role: "system", action: "auto_set_whatsapp_number",
+    entity: "tenants", entity_id: tenant.id, before: { whatsapp_number: tenant.whatsapp_number ?? null },
+    after: { whatsapp_number: phone },
+  });
+  return { number: phone, saved: true };
+}
+
 Deno.serve(async (req) => {
   const corsHeaders = buildCorsHeaders(req.headers.get("origin"));
   function json(body: unknown, status = 200) {
@@ -65,7 +125,9 @@ Deno.serve(async (req) => {
 
     const { data: tenant } = await admin
       .from("tenants")
-      .select("uazapi_url, uazapi_token")
+      // "*" para trazer account_type/whatsapp_number (número automático da
+      // conta de aluno) sem depender de a coluna existir.
+      .select("*")
       .eq("id", tu.tenant_id)
       .single();
     if (!tenant?.uazapi_url || !tenant?.uazapi_token) {
@@ -78,7 +140,21 @@ Deno.serve(async (req) => {
     switch (action) {
       case "status": {
         const r = await uaz(tenant.uazapi_url, tenant.uazapi_token, "/instance/status");
-        return json(r.data, r.status);
+        // Conta de aluno: grava sozinho o número que de fato conectou na
+        // instância (o aluno não digita e não pode editar esse campo — é por
+        // ele que o webhook sabe de qual empresa é cada mensagem).
+        let numberSync: Record<string, unknown> | undefined;
+        if (r.ok && tenant.account_type === "self_service") {
+          try {
+            numberSync = await syncConnectedNumber(admin, tenant, r.data);
+          } catch (e) {
+            console.error("[whatsapp-instance] syncConnectedNumber falhou:", (e as Error)?.message);
+          }
+        }
+        const statusBody = numberSync && r.data && typeof r.data === "object" && !Array.isArray(r.data)
+          ? { ...r.data, zaylo_number_sync: numberSync }
+          : r.data;
+        return json(statusBody, r.status);
       }
       case "connect": {
         const r = await uaz(tenant.uazapi_url, tenant.uazapi_token, "/instance/connect", {

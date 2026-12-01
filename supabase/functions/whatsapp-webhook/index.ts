@@ -101,6 +101,12 @@ import {
 // Frizzar/AppBarber). Nada de Trinks deve morar neste arquivo.
 import { compactTraceBodies, sumOpenAiTotalTokens } from "./trace-compact.ts";
 import {
+  isPlausibleTenantWebhookSecret,
+  scopedOwnerDigits,
+  scopedWebhookOwnerAllowed,
+  type ScopedWebhookTenant,
+} from "./webhook-scope.ts";
+import {
   buildTrinksTools,
   executeTrinksTool,
   fetchActiveAppointmentsByPhone,
@@ -1480,6 +1486,10 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
   // WHATSAPP_WEBHOOK_SECRET é OBRIGATÓRIO: se não estiver configurado, o webhook recusa tudo
   // (fail-closed). Nunca voltar a aceitar requisição sem assinatura.
   const webhookSecret = Deno.env.get("WHATSAPP_WEBHOOK_SECRET");
+  // Preenchido só quando a requisição chega com o segredo de UMA empresa
+  // (conta de aluno) em vez do segredo global. Nesse caso a requisição fica
+  // presa àquela empresa — ver webhook-scope.ts e as checagens abaixo.
+  let scopedTenant: ScopedWebhookTenant | null = null;
   if (webhookSecret) {
     const url = new URL(req.url);
     const provided =
@@ -1496,6 +1506,11 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
     for (let i = 0; i < len; i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
     ok = ok && diff === 0;
     if (!ok) {
+      // Não é o segredo global: aceita SOMENTE se for o segredo de exatamente
+      // uma empresa (lookupScopedWebhookTenant é fail-closed).
+      scopedTenant = await lookupScopedWebhookTenant(provided);
+    }
+    if (!ok && !scopedTenant) {
       console.warn("Webhook rejected: invalid or missing secret");
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -1521,6 +1536,24 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
 
     const event = payload.EventType || payload.event || payload.type;
     console.log("Event type:", event);
+
+    // 🔒 Requisição autenticada pelo segredo de UMA empresa (conta de aluno):
+    // só é processada se o número dono da instância no payload for o número
+    // DESSA empresa. Roda antes de qualquer leitura/escrita por empresa, para
+    // que o segredo de um aluno nunca sirva para forjar evento de outra.
+    if (scopedTenant) {
+      const scopedOwner = scopedOwnerDigits(event, payload);
+      if (!scopedWebhookOwnerAllowed(scopedTenant, scopedOwner)) {
+        console.warn(
+          `[ScopedWebhook] Recusado: segredo da empresa ${scopedTenant.id} com owner="${scopedOwner}" ` +
+          `(número da empresa="${scopedTenant.whatsapp_number ?? ""}", status=${scopedTenant.status}).`,
+        );
+        return new Response(JSON.stringify({ ok: true, ignored: "scoped_owner_mismatch" }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
 
     if (event === "messages.upsert" || event === "message" || event === "messages") {
       const msg = payload.message || payload.data?.message || payload.data || payload;
@@ -1645,6 +1678,14 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
             )
           : undefined;
 
+        if (scopedTenant && tenantForReset && tenantForReset.id !== scopedTenant.id) {
+          console.warn(`[ScopedWebhook] Reset ignorado: empresa resolvida ${tenantForReset.id} ≠ empresa do segredo ${scopedTenant.id}.`);
+          return new Response(JSON.stringify({ ok: true, ignored: "scoped_tenant_mismatch" }), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+
         if (tenantForReset) {
           await supabase
             .from("chat_messages")
@@ -1733,6 +1774,13 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
           const tenantForStore = (tenantsForStore || []).find((t: any) =>
             t.whatsapp_number ? tolerantDigitsMatch(ownerNumStore, t.whatsapp_number) : false
           );
+          if (scopedTenant && tenantForStore && tenantForStore.id !== scopedTenant.id) {
+            console.warn(`[ScopedWebhook] Mensagem manual ignorada: empresa resolvida ${tenantForStore.id} ≠ empresa do segredo ${scopedTenant.id}.`);
+            return new Response(JSON.stringify({ ok: true, ignored: "scoped_tenant_mismatch" }), {
+              status: 200,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
           if (!tenantForStore) {
             console.warn(`[HumanTakeover] Não foi possível identificar o tenant dono da mensagem manual — ownerNumStore="${ownerNumStore}" não bateu com nenhum whatsapp_number cadastrado. Mensagem NÃO foi gravada em chat_messages (perda silenciosa antes desta correção).`);
           }
@@ -1945,6 +1993,14 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
       if (!tenant) {
         console.log(`[BLOCKED] Nenhum tenant ativo casou com owner=${ownerDigits} / phone=${phoneNumber}. Ignorando para evitar roteamento errado.`);
         return new Response(JSON.stringify({ ok: true, ignored: "no_tenant_match", owner: ownerDigits }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (scopedTenant && tenant.id !== scopedTenant.id) {
+        console.warn(`[ScopedWebhook] Mensagem ignorada: empresa resolvida ${tenant.id} ≠ empresa do segredo ${scopedTenant.id}.`);
+        return new Response(JSON.stringify({ ok: true, ignored: "scoped_tenant_mismatch" }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
@@ -3293,6 +3349,14 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
         });
       }
 
+      if (scopedTenant && syncTenant.id !== scopedTenant.id) {
+        console.warn(`[ScopedWebhook] Etiqueta ignorada: empresa resolvida ${syncTenant.id} ≠ empresa do segredo ${scopedTenant.id}.`);
+        return new Response(JSON.stringify({ ok: true, ignored: "scoped_tenant_mismatch" }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
       console.log(`[LabelSync] Tenant matched: ${syncTenant.name} (${syncTenant.id}) via ${matchReason}`);
 
       // Diagnostic: list configured columns and detect cross-tenant label conflicts
@@ -3385,6 +3449,29 @@ function webhookSecretOk(req: Request): boolean {
   return diff === 0;
 }
 
+// Segredo de webhook POR EMPRESA (conta de aluno). Fail-closed: só devolve a
+// empresa quando o valor tem o formato esperado E pertence a exatamente uma
+// empresa. Qualquer erro (inclusive coluna inexistente no banco) => null.
+async function lookupScopedWebhookTenant(provided: string): Promise<ScopedWebhookTenant | null> {
+  if (!isPlausibleTenantWebhookSecret(provided)) return null;
+  try {
+    const scopeClient = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+    const { data, error } = await scopeClient
+      .from("tenants")
+      .select("id, whatsapp_number, status")
+      .eq("webhook_secret", provided)
+      .limit(2);
+    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    return data[0] as ScopedWebhookTenant;
+  } catch (e) {
+    console.warn("Webhook scoped-secret lookup failed:", (e as Error)?.message);
+    return null;
+  }
+}
+
 async function serveWebhookInBackground(req: Request): Promise<Response> {
   const corsHeaders = buildCorsHeaders(req.headers.get("origin"));
   const json = (body: unknown, status = 200) =>
@@ -3394,8 +3481,21 @@ async function serveWebhookInBackground(req: Request): Promise<Response> {
     });
 
   if (!webhookSecretOk(req)) {
-    console.warn("Webhook rejected: invalid or missing secret");
-    return json({ error: "Unauthorized" }, 401);
+    // Não bateu com o segredo global. Só segue se o segredo global ESTIVER
+    // configurado (regra fail-closed continua valendo) e o valor recebido
+    // for o segredo de exatamente uma empresa. A checagem que de fato
+    // prende a requisição àquela empresa é refeita em handleWebhookRequest.
+    const providedForScope =
+      new URL(req.url).searchParams.get("token") ||
+      req.headers.get("x-webhook-token") ||
+      req.headers.get("x-uazapi-token") ||
+      "";
+    const scopedOk = !!Deno.env.get("WHATSAPP_WEBHOOK_SECRET") &&
+      !!(await lookupScopedWebhookTenant(providedForScope));
+    if (!scopedOk) {
+      console.warn("Webhook rejected: invalid or missing secret");
+      return json({ error: "Unauthorized" }, 401);
+    }
   }
 
   // O body precisa ser lido AGORA: depois de responder, o stream original morre.

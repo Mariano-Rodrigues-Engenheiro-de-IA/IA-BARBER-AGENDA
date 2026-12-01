@@ -6,7 +6,13 @@
 
 ## Tenant sensitive-field trigger
 
-- Before changing `public.prevent_tenant_sensitive_update`, start from `pg_get_functiondef` of the live database, never from an older repository migration. Why: the live version (snapshotted in drizzle migration `0012_snapshot_prevent_tenant_sensitive_update`) adds staff `tenant-credentials`/`tenant-manage` checks and protects `whatsapp_number`.
+- Before changing `public.prevent_tenant_sensitive_update`, start from `pg_get_functiondef` of the live database, never from an older repository migration. Why: the live version (snapshotted in drizzle migration `0012_snapshot_prevent_tenant_sensitive_update`, and changed again on 2026-12-01 directly in the SQL editor) adds staff `tenant-credentials`/`tenant-manage` checks, protects `whatsapp_number`, `account_type` and `webhook_secret`, and lets server-side/SQL-editor sessions (no end-user JWT) through.
+
+## Student (self-service) accounts
+
+- `tenants.account_type = 'self_service'` uses ONLY `tenants.openai_api_key` (never the platform `OPENAI_API_KEY`, not even as fallback) — see `resolveOpenAIKey` in `whatsapp-webhook`.
+- Student instances are created by `admin-create-student` with a per-tenant webhook secret (`tenants.webhook_secret`), never the global `WHATSAPP_WEBHOOK_SECRET`. A request authenticated by a tenant secret is pinned to that tenant (`webhook-scope.ts` + the `[ScopedWebhook]` checks). Keep the owner expression in `scopedOwnerDigits` identical to the routing code, and keep the global secret mandatory (fail-closed).
+- `tenants.whatsapp_number` of a student account is written only by `whatsapp-instance` (action `status`) from the number that actually connected; never make it user-editable.
 
 ## Trinks availability
 

@@ -17,12 +17,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { CreateStudentDialog } from "@/components/CreateStudentDialog";
 
 export default function TenantsPage() {
   const { data: tenants, isLoading } = useTenants();
   const deleteTenant = useDeleteTenant();
   const archiveTenant = useArchiveTenant();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   // "Gestão da empresa" — liberado manualmente por colaborador no painel.
   const canManage = can("tenant-manage");
   const [search, setSearch] = useState("");
@@ -71,12 +72,15 @@ export default function TenantsPage() {
             Gerencie salões e barbearias cadastrados
           </p>
         </div>
-        <Button asChild>
-          <Link to="/tenants/new">
-            <Plus className="w-4 h-4 mr-2" />
-            Nova Empresa
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {isAdmin && <CreateStudentDialog />}
+          <Button asChild>
+            <Link to="/tenants/new">
+              <Plus className="w-4 h-4 mr-2" />
+              Nova Empresa
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">

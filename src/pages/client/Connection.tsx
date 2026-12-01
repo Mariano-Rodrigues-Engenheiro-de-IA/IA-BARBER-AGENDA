@@ -125,6 +125,12 @@ export default function ClientConnection() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
+      {(statusQ.data as any)?.zaylo_number_sync?.saved === false && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {(statusQ.data as any).zaylo_number_sync.error ?? "Não foi possível registrar o número conectado."}
+          {" "}Enquanto isso não for resolvido, a IA não responde neste número.
+        </div>
+      )}
       <div className="glass-card p-6 space-y-4">
         <div className="flex items-center gap-3">
           <Smartphone className="w-5 h-5 text-muted-foreground" />
