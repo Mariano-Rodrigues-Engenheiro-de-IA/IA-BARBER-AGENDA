@@ -1317,6 +1317,7 @@ export type Database = {
           phone: string | null
           slug: string
           status: Database["public"]["Enums"]["tenant_status"]
+          student_briefing: Json | null
           test_phone_numbers: string[]
           trinks_api_key: string | null
           trinks_establishment_id: string | null
@@ -1376,6 +1377,7 @@ export type Database = {
           phone?: string | null
           slug: string
           status?: Database["public"]["Enums"]["tenant_status"]
+          student_briefing?: Json | null
           test_phone_numbers?: string[]
           trinks_api_key?: string | null
           trinks_establishment_id?: string | null
@@ -1434,6 +1436,7 @@ export type Database = {
           phone?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["tenant_status"]
+          student_briefing?: Json | null
           test_phone_numbers?: string[]
           trinks_api_key?: string | null
           trinks_establishment_id?: string | null

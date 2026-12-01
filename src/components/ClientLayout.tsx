@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Switch } from "@/components/ui/switch";
-import { LayoutDashboard, MessageCircle, LogOut, Smartphone, Bot, TestTube2, Wrench, Wallet } from "lucide-react";
+import { LayoutDashboard, MessageCircle, LogOut, Smartphone, Bot, TestTube2, Wrench, Wallet, ClipboardList } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { postLogoutRedirect, cameFromCrm } from "@/lib/crm-origin";
@@ -15,6 +15,8 @@ interface NavItem { to: string; icon: any; label: string; module: AppModule }
 const NAV: NavItem[] = [
   { to: "/app", icon: LayoutDashboard, label: "Painel", module: "overview" },
   { to: "/app/conversations", icon: MessageCircle, label: "Conversas", module: "conversations" },
+  // "Formulário" só aparece para conta de aluno (ver extraVisible abaixo).
+  { to: "/app/briefing", icon: ClipboardList, label: "Formulário", module: "ai_prompt" },
   { to: "/app/ai", icon: Bot, label: "Prompt", module: "ai_prompt" },
   { to: "/app/tools", icon: Wrench, label: "Ferramentas", module: "tools" },
   { to: "/app/simulator", icon: TestTube2, label: "Simulador", module: "simulator" },
@@ -55,9 +57,9 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data } = await supabase.from("tenants")
-        .select("id,name,agent_paused,logo_url,api_provider,celcash_enabled")
+        .select("id,name,agent_paused,logo_url,api_provider,celcash_enabled,account_type")
         .eq("id", tenantId!).single();
-      return data as { id: string; name: string; agent_paused: boolean; logo_url: string | null; api_provider: string | null; celcash_enabled: boolean | null } | null;
+      return data as { id: string; name: string; agent_paused: boolean; logo_url: string | null; api_provider: string | null; celcash_enabled: boolean | null; account_type: string | null } | null;
     },
   });
 
@@ -153,7 +155,13 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             <SidebarNavItem
               key={i.to}
               item={i}
-              extraVisible={i.module === "billing" ? !!tenant?.celcash_enabled : true}
+              extraVisible={
+                i.module === "billing"
+                  ? !!tenant?.celcash_enabled
+                  : i.to === "/app/briefing"
+                    ? tenant?.account_type === "self_service"
+                    : true
+              }
             />
           ))}
         </nav>
