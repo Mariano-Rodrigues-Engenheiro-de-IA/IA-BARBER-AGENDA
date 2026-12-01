@@ -1270,6 +1270,7 @@ export type Database = {
       }
       tenants: {
         Row: {
+          account_type: string
           address: string | null
           agent_knowledge_base: string | null
           agent_mode: string
@@ -1312,6 +1313,7 @@ export type Database = {
           name: string
           onebeleza_celular: string | null
           onebeleza_token: string | null
+          openai_api_key: string | null
           phone: string | null
           slug: string
           status: Database["public"]["Enums"]["tenant_status"]
@@ -1326,6 +1328,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          account_type?: string
           address?: string | null
           agent_knowledge_base?: string | null
           agent_mode?: string
@@ -1368,6 +1371,7 @@ export type Database = {
           name: string
           onebeleza_celular?: string | null
           onebeleza_token?: string | null
+          openai_api_key?: string | null
           phone?: string | null
           slug: string
           status?: Database["public"]["Enums"]["tenant_status"]
@@ -1381,6 +1385,7 @@ export type Database = {
           whatsapp_number?: string | null
         }
         Update: {
+          account_type?: string
           address?: string | null
           agent_knowledge_base?: string | null
           agent_mode?: string
@@ -1423,6 +1428,7 @@ export type Database = {
           name?: string
           onebeleza_celular?: string | null
           onebeleza_token?: string | null
+          openai_api_key?: string | null
           phone?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["tenant_status"]

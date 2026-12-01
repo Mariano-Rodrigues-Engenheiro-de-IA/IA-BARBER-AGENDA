@@ -249,17 +249,38 @@ function formatCelCashContextBlock(ctx: any): string {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Chave da OpenAI por empresa (01/12 — plano aluno / self-service).
+// Conta "self_service" usa SOMENTE a chave da própria empresa
+// (tenants.openai_api_key) — nunca a chave global da plataforma, nem como
+// reserva. Conta "managed" (padrão, e também quando a coluna ainda não
+// existe no banco) continua exatamente como antes: chave global.
+// ─────────────────────────────────────────────────────────────────────────────
+function resolveOpenAIKey(tenant: any): { key: string | null; selfService: boolean } {
+  const selfService = tenant?.account_type === "self_service";
+  if (selfService) {
+    const own = typeof tenant?.openai_api_key === "string" ? tenant.openai_api_key.trim() : "";
+    return { key: own || null, selfService };
+  }
+  return { key: Deno.env.get("OPENAI_API_KEY") || null, selfService };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Audio transcription via OpenAI Whisper (gpt-4o-mini-transcribe).
 // Handles WhatsApp's OGG/Opus format reliably. Returns text or null on failure.
 // ─────────────────────────────────────────────────────────────────────────────
 async function transcribeAudioViaGemini(
   base64: string,
   mimeType: string,
+  tenant: any,
 ): Promise<string | null> {
   try {
-    const apiKey = Deno.env.get("OPENAI_API_KEY");
+    const { key: apiKey, selfService } = resolveOpenAIKey(tenant);
     if (!apiKey) {
-      console.warn("[Transcribe] OPENAI_API_KEY ausente — pulando transcrição");
+      console.warn(
+        selfService
+          ? `[Transcribe] Conta de aluno sem chave da OpenAI (tenant=${tenant?.id}) — pulando transcrição`
+          : "[Transcribe] OPENAI_API_KEY ausente — pulando transcrição",
+      );
       return null;
     }
 
@@ -1691,9 +1712,12 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
           // tenant específico. Bug real confirmado: áudio da recepcionista
           // da 9Cinco chegou mas a transcrição falhou, caindo sempre no
           // marcador "(áudio não transcrito)".
+          // "*" (e não a lista de colunas) para trazer account_type e
+          // openai_api_key — a transcrição abaixo precisa saber se a conta
+          // é de aluno. "*" funciona mesmo antes dessas colunas existirem.
           const { data: tenantsForStore } = await supabase
             .from("tenants")
-            .select("id, whatsapp_number, uazapi_url, uazapi_token")
+            .select("*")
             .eq("status", "active");
 
           const ownerNumStore = digitsOnly(payload.chat?.owner || payload.owner || payload.to || "");
@@ -1734,7 +1758,7 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
                   isImageMessage: false,
                 });
                 const ownerTranscript = resolvedOwnerMedia.base64 && resolvedOwnerMedia.mimeType?.startsWith("audio/")
-                  ? await transcribeAudioViaGemini(resolvedOwnerMedia.base64, resolvedOwnerMedia.mimeType)
+                  ? await transcribeAudioViaGemini(resolvedOwnerMedia.base64, resolvedOwnerMedia.mimeType, tenantForStore)
                   : null;
                 contentToStore = ownerTranscript ? `🎙️ ${ownerTranscript}` : "🎙️ (áudio não transcrito)";
               } catch (e: any) {
@@ -2078,7 +2102,7 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
                   isAudioMessage, isImageMessage,
                 });
                 if (isAudioMessage && resolved.base64 && resolved.mimeType?.startsWith("audio/")) {
-                  const tr = await transcribeAudioViaGemini(resolved.base64, resolved.mimeType);
+                  const tr = await transcribeAudioViaGemini(resolved.base64, resolved.mimeType, tenant);
                   pausedContent = tr ? `🎙️ ${tr}` : (pausedContent || "[Áudio recebido]");
                 } else if (isImageMessage) {
                   pausedContent = pausedContent || "[Imagem recebida]";
@@ -2252,7 +2276,7 @@ const handleWebhookRequest = async (req: Request): Promise<Response> => {
         mediaMimeType = resolvedMedia.mimeType;
 
         if (isAudioMessage && mediaBase64 && mediaMimeType?.startsWith("audio/")) {
-          audioTranscript = await transcribeAudioViaGemini(mediaBase64, mediaMimeType);
+          audioTranscript = await transcribeAudioViaGemini(mediaBase64, mediaMimeType, tenant);
           if (audioTranscript) {
             console.log(`[Transcribe] OK (${audioTranscript.length} chars): ${audioTranscript.slice(0, 120)}`);
           }
@@ -5679,8 +5703,17 @@ async function callAIAgent(
   // rebooked safely after cancelling or editing.
   let cancelOrEditHappenedThisInvocation = false;
   const hasAudio = mediaBase64 && mediaMimeType?.startsWith("audio/");
-  const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
-  if (!OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not configured");
+  // Conta de aluno: só a chave da própria empresa. Sem chave, lança erro —
+  // o pipeline (catch de callAIAgent) não responde o cliente final, registra
+  // o motivo em agent_logs e devolve a mensagem para nova tentativa.
+  const { key: OPENAI_API_KEY, selfService: isSelfServiceTenant } = resolveOpenAIKey(tenant);
+  if (!OPENAI_API_KEY) {
+    throw new Error(
+      isSelfServiceTenant
+        ? "Conta de aluno sem chave da OpenAI cadastrada — IA não respondeu (cadastre a chave no painel, aba Prompt)"
+        : "OPENAI_API_KEY is not configured",
+    );
+  }
   // Always use OpenAI direct. Audio is transcribed via Whisper (transcribeAudioViaGemini) before reaching the chat model.
   const modelUsed = "gpt-5-mini";
   const aiEndpoint = "https://api.openai.com/v1/chat/completions";

@@ -299,7 +299,8 @@ Deno.serve(async (req) => {
     // ===== Tenants elegíveis =====
     let tenantQuery = supabase
       .from("tenants")
-      .select("id, name, api_provider, agent_settings, archived")
+      // "*" para incluir account_type sem quebrar antes da coluna existir.
+      .select("*")
       .eq("archived", false);
     if (tenantFilter) tenantQuery = tenantQuery.eq("id", tenantFilter);
     const { data: tenants, error: tErr } = await tenantQuery;
@@ -307,6 +308,9 @@ Deno.serve(async (req) => {
 
     const eligible = (tenants ?? []).filter((t: any) => {
       if (tenantFilter || explicitLogIds.length) return true; // execução manual/validação
+      // Conta de aluno (self_service) nunca entra na execução automática:
+      // o monitor usa a chave da OpenAI da plataforma, não a do aluno.
+      if (t.account_type === "self_service") return false;
       const enabled = (t.agent_settings ?? {})?.ai_monitor_enabled;
       return enabled === true || enabled === "true";
     });

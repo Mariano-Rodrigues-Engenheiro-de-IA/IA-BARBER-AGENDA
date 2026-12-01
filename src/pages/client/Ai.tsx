@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { Save } from "lucide-react";
 import { PromptVersionsDialog, type PromptVersion } from "@/components/PromptVersionsDialog";
+import { OpenAiKeyCard } from "@/components/client/OpenAiKeyCard";
 
 /** Aba "Prompt" — dedicada só ao comportamento/instruções da IA.
  * Ferramentas, base de conhecimento, integrações e dados da empresa
@@ -116,6 +117,15 @@ export default function ClientAi() {
 
   return (
     <div className="space-y-6">
+      {(tenant as any).account_type === "self_service" && (
+        <OpenAiKeyCard
+          tenantId={tenantId!}
+          userId={user?.id}
+          currentKey={(tenant as any).openai_api_key}
+          editable={ai.editable}
+          onSaved={() => { refetch(); }}
+        />
+      )}
       <div className="glass-card p-5 flex flex-col gap-3" style={{ minHeight: "calc(100vh - 64px)" }}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <Label>Personalidade e instruções da IA</Label>
