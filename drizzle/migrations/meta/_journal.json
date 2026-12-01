@@ -85,6 +85,13 @@
       "when": 1794753089907,
       "tag": "0011_protect_platform_connection_alert_config",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796126345727,
+      "tag": "0012_snapshot_prevent_tenant_sensitive_update",
+      "breakpoints": true
     }
   ]
 }

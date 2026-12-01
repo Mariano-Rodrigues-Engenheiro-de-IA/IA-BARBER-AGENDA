@@ -4,6 +4,10 @@
 
 - To pause or resume a scheduled job, use the scheduler's own function: `SELECT cron.alter_job(job_id := <id>, active := <bool>);`. A direct `UPDATE cron.job SET active = ...` is rejected with "permission denied for table job" from both the data-change connection and the migration connection. Why: the Cloud database roles have no write grant on pg_cron's internal table, only on its function.
 
+## Tenant sensitive-field trigger
+
+- Before changing `public.prevent_tenant_sensitive_update`, start from `pg_get_functiondef` of the live database, never from an older repository migration. Why: the live version (snapshotted in drizzle migration `0012_snapshot_prevent_tenant_sensitive_update`) adds staff `tenant-credentials`/`tenant-manage` checks and protects `whatsapp_number`.
+
 ## Trinks availability
 
 - Keep pure slot calculations in the existing Trinks `slots.ts` module and provider orchestration in its `index.ts`; creation validates the full API grid without rescheduling-only additions, because a client's occupied window is free only when editing that booking.
