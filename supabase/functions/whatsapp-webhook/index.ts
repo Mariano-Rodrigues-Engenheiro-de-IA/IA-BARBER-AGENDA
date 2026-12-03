@@ -12307,7 +12307,11 @@ Regras de uso do nome:
     const dow = futureDate.getUTCDay();
     const fmtDate = `${futureDate.getUTCFullYear()}-${String(futureDate.getUTCMonth() + 1).padStart(2, '0')}-${String(futureDate.getUTCDate()).padStart(2, '0')}`;
     const label = i === 0 ? "HOJE" : i === 1 ? "AMANHÃ" : "";
-    nextDaysMap.push(`  - ${fullDayNames[dow]} = ${fmtDate}${label ? ` (${label})` : ""}`);
+    // Também em DD/MM: mensagens da barbearia e retornos das agendas vêm em
+    // "04/12/2026"; sem isso a IA precisava converter o formato sozinha e
+    // errava o dia da semana (caso Buzz, 03/12).
+    const fmtDateBR = `${String(futureDate.getUTCDate()).padStart(2, '0')}/${String(futureDate.getUTCMonth() + 1).padStart(2, '0')}`;
+    nextDaysMap.push(`  - ${fullDayNames[dow]} = ${fmtDate} (${fmtDateBR})${label ? ` (${label})` : ""}`);
   }
 
   // ===== ORDEM DO PROMPT (cache da OpenAI) =====

@@ -7,6 +7,32 @@
 // duplicada localmente de propósito, pra não amarrar esse módulo ao index).
 // ============================================================================
 
+// Dia da semana a partir de data brasileira.
+// ⚠️ Adicionado (03/12, caso real Buzz — Luiz): o AppBarber devolve
+// "04/12/2026 16:50" sem dia da semana e a IA deduziu "quinta" sozinha
+// (04/12/2026 é sexta). Modelo de linguagem erra essa conta; o dia da
+// semana precisa chegar pronto. Local de propósito (regra do módulo: sem
+// dependência externa). Testada em src/test/appbarber-weekday.test.ts.
+const AB_FULL_DAY_NAMES = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+
+/** "04/12/2026 16:50" | "04/12/2026" | "2026-12-04" | "2026-12-04T16:50" -> "sexta-feira".
+ * Data inválida ou formato desconhecido -> null (nunca inventa). */
+export function appBarberWeekdayName(value: unknown): string | null {
+  const s = String(value ?? "").trim();
+  let y: number, m: number, d: number;
+  let match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(s);
+  if (match) {
+    d = Number(match[1]); m = Number(match[2]); y = Number(match[3]);
+  } else if ((match = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s))) {
+    y = Number(match[1]); m = Number(match[2]); d = Number(match[3]);
+  } else {
+    return null;
+  }
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return null;
+  return AB_FULL_DAY_NAMES[date.getUTCDay()];
+}
+
 function toPositiveInteger(value: unknown): number | null {
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
@@ -1375,6 +1401,13 @@ export async function executeAppBarberTool(tenant: any, toolCall: any, phoneNumb
         // a IA perguntou sobre outro telefone em vez de seguir com o agendamento. Os dois
         // cenários de uso já têm instrução própria e completa no prompt, então a ferramenta
         // não precisa (e não deve) sugerir nada.
+        // Dia da semana pronto, calculado por código (a IA errava essa conta:
+        // caso Buzz, 03/12). Campo NOVO — scheduling_start continua intacto,
+        // porque outras partes do código leem esse formato.
+        for (const appt of appointments as any[]) {
+          appt.scheduling_weekday = appBarberWeekdayName(appt?.scheduling_start);
+        }
+
         return {
           source: appointments.length === 0
             ? "invoice_search+appointments_history"
