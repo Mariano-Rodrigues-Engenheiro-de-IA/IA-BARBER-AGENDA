@@ -27,6 +27,7 @@
 // própria plataforma) continua valendo.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { dueTodayAmountCents } from "./due-today-amount.ts";
 
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 
@@ -265,8 +266,12 @@ async function processTenant(
       const template = sub.no_card_on_file
         ? config.due_today_no_card_message_template
         : config.due_today_message_template;
-      const message = renderMessage(template, sub);
-      await enqueueMessage(supabase, tenant, sub, message, "due_today", nextScheduledAt());
+      // Valor só da cobrança que vence hoje (não a soma do que está em
+      // aberto) — ver due-today-amount.ts. Vai também para o registro da
+      // fila/log, para o valor registrado bater com o valor enviado.
+      const dueTodaySub = { ...sub, overdue_amount_cents: dueTodayAmountCents(sub) };
+      const message = renderMessage(template, dueTodaySub);
+      await enqueueMessage(supabase, tenant, dueTodaySub, message, "due_today", nextScheduledAt());
       queued++;
     }
   }
