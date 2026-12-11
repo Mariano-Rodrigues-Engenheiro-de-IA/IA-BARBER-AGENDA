@@ -23,19 +23,21 @@ const creation = (result: unknown, time = "2026-11-18T18:40:00") => ({
 const source = readFileSync(resolve(__dirname, "../../supabase/functions/whatsapp-webhook/index.ts"), "utf8");
 const start = source.indexOf("  if (finalResponse && !guardOverrideResponse && _bookingAttempts === 0 && _phantomCfg)");
 const end = source.indexOf("  // ============================================================================\n  // 🛡️ PHANTOM CANCEL/RESCHEDULE GUARD", start);
-async function runGuard(provider: string, responses: Array<Record<string, unknown>>) {
-  const logToolCalls: Array<Record<string, unknown>> = [];
+type GuardOpts = { finalResponse?: string; history?: Array<Record<string, unknown>>; userMessage?: string; logToolCalls?: Array<Record<string, unknown>> };
+async function runGuard(provider: string, responses: Array<Record<string, unknown>>, opts: GuardOpts = {}) {
+  const logToolCalls: Array<Record<string, unknown>> = opts.logToolCalls ?? [];
+  const hist = opts.history ?? history;
   const messages: Array<Record<string, unknown>> = [];
   const execute = vi.fn().mockResolvedValue([{ id: 1, nome: "Corte", preco: 45 }]);
   const fallback = vi.fn().mockResolvedValue("Não consegui concluir; pedido encaminhado à equipe.");
   const fetchAI = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ choices: [{ message: responses.shift() || {} }] }), { status: 200 }));
   const dependencies = {
-    provider, history, userMessage: selection, _bookingAttempts: 0, _phantomCfg: phantomGuardConfig,
+    provider, history: hist, userMessage: opts.userMessage ?? selection, _bookingAttempts: 0, _phantomCfg: phantomGuardConfig,
     sessionState: { recentCompletedActions: [] }, logToolCalls, messages, logErrors: [],
     tenant: {}, phoneNumber: "5516997503361", supabase: {}, simulatorMode: true, modelUsed: "gpt-5-mini",
     trinksRecentOfferSelection, trinksActiveCompletionClaim, trinksHasPositiveCreation,
     trinksRecoveryClaimBlockReason, trinksPhantomRecoveryInstruction, appBarberClaimsCompletedBooking,
-    getLastAssistantMessage: () => offer, isAffirmativeReply: () => false,
+    getLastAssistantMessage: () => String(hist[hist.length - 1]?.content ?? ""), isAffirmativeReply: () => false,
     isBookingTimeConfirmationPrompt: () => false, isActiveBookingLookupStillValid: () => false,
     responseCitesLookupBooking: () => false, buildToolsForProvider: () => [],
     fetchAIWithRetry: fetchAI, executeToolForProvider: execute,
@@ -43,7 +45,7 @@ async function runGuard(provider: string, responses: Array<Record<string, unknow
     finalAnswerTokenLimits: () => ({}), buildGuardFailureFallback: fallback,
   };
   const body = ts.transpileModule(`async function exercise() {
-    let finalResponse = "Já deixei confirmado pra quarta às 18h40";
+    let finalResponse = ${JSON.stringify(opts.finalResponse ?? "Já deixei confirmado pra quarta às 18h40")};
     let guardOverrideResponse = false;
     ${source.slice(start, end)}
     return { finalResponse, guardOverrideResponse };
@@ -154,5 +156,33 @@ describe("Trinks — corte de confirmação fantasma", () => {
     expect(phantomGuardConfig.shadow).toBe(true);
     expect(appBarberClaimsCompletedBooking("Já deixei reservado às 10h")).toBe(true);
     expect(appBarberClaimsCompletedBooking("Deixamos seu atendimento garantido às 18h40")).toBe(false);
+  });
+});
+
+// 11/12 — Thallys Barber: confirmação fantasma na forma passiva passava sem o guard
+// agir (16 casos em 7 dias). A Trinks passou a seguir as regras do AppBarber.
+describe("Trinks — regras do AppBarber (Thallys 11/12)", () => {
+  const ask = [{ role: "assistant", content: "Às 15h20 com o Vinicius para o corte, quer que eu confirme?", created_at: "2026-12-04T17:50:00Z" }];
+  const pedro = "Perfeito, Pedro! Seu horário está confirmado para hoje às 15h20 com o Vinicius. Te esperamos!";
+  it("caso Pedro (554396132822): 'seu horário está confirmado' sem criar nem buscar é bloqueado", async () => {
+    const flow = await runGuard("trinks", [{ content: pedro }, { content: pedro }, { content: pedro }], {
+      history: ask, userMessage: "Ok muito obrigado", finalResponse: pedro,
+    });
+    expect(flow.fetchAI).toHaveBeenCalled();
+    expect(flow.result.finalResponse).not.toBe(pedro);
+  });
+  it("caso Théo (5516992585193): editar_agendamento com sucesso neste turno libera a confirmação", async () => {
+    const theo = "Pronto! Seu horário está confirmado hoje às 11h com o Ramon.";
+    const flow = await runGuard("trinks", [], {
+      history: ask, userMessage: "Pode confirmar", finalResponse: theo,
+      logToolCalls: [{ name: "editar_agendamento", args: { dataHoraInicio: "2026-12-08T11:00:00" }, result: { success: true, message: "Agendamento alterado com sucesso" } }],
+    });
+    expect(flow.fetchAI).not.toHaveBeenCalled();
+    expect(flow.result.finalResponse).toBe(theo);
+  });
+  it("recuperação aceita remarcação bem-sucedida com o mesmo horário", () => {
+    const calls = [{ name: "editar_agendamento", args: { dataHoraInicio: "2026-12-08T11:00:00" }, result: { success: true } }];
+    expect(trinksRecoveryClaimBlockReason("Remarcado para hoje às 11h com o Ramon.", calls, true)).toBeNull();
+    expect(trinksRecoveryClaimBlockReason("Remarcado para hoje às 14h com o Ramon.", calls, true)).not.toBeNull();
   });
 });

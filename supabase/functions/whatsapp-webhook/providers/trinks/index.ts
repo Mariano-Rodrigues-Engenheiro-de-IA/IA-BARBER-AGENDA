@@ -110,6 +110,13 @@ export function trinksRecoveryClaimBlockReason(text: string, calls: TrinksGuardC
     && (isoDates.length === 0 || isoDates.includes(date.slice(0, 10)))
     && (statedDays.length === 0 || statedDays.includes(namedDays[new Date(`${date.slice(0, 10)}T12:00:00Z`).getUTCDay()]));
   if (calls.some((c) => trinksHasPositiveCreation(c) && matches(c.args?.dataHoraInicio))) return null;
+  // 11/12 (caso Théo 08/12): remarcação bem-sucedida também comprova o horário
+  // afirmado — antes só a criação contava e a edição certa virava "tive um probleminha".
+  if (calls.some((c) => {
+    const r = trinksGuardRecord(c.result);
+    return c.name === "editar_agendamento" && !c.blocked && r && !r.error && !r.blocked && r.success === true
+      && matches(c.args?.dataHoraInicio);
+  })) return null;
   // buscar_agendamento retorna somente reservas ativas em data; inativos são separados.
   if (calls.some((c) => {
     const r = trinksGuardRecord(c.result);

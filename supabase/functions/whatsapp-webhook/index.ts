@@ -8601,8 +8601,13 @@ async function callAIAgent(
     // frase que a Caroline e o Robson/Alan receberam) passava despercebida. A
     // função do AppBarber já reconhece essa forma, sem gate de "resposta curta
     // do cliente" — reaproveitada aqui tal como está, sem alterar o AppBarber.
-    const hasExplicitCreationClaim = (provider === "appbarber" || provider === "bemp")
-      ? appBarberClaimsCompletedBooking(finalResponse) && sentences.some((s: string) => !CANCEL_CONTEXT_RE.test(s))
+    // 11/12 (Thallys Barber, 16 confirmações fantasma em 7 dias, 0 pegas): a
+    // Trinks passa a usar o MESMO detector do AppBarber/Bemp, que reconhece a
+    // forma passiva ("seu horário está confirmado"). A legitimidade segue as
+    // regras do AppBarber logo abaixo (escrita neste turno ou busca neste turno).
+    const hasExplicitCreationClaim = (provider === "appbarber" || provider === "bemp" || provider === "trinks")
+      ? (appBarberClaimsCompletedBooking(finalResponse) || (provider === "trinks" && trinksActiveCompletionClaim(finalResponse)))
+        && sentences.some((s: string) => !CANCEL_CONTEXT_RE.test(s))
       : sentences.some((s: string) => LEGACY_CONFIRM_CLAIM_RE.test(s) && !CANCEL_CONTEXT_RE.test(s) && !s.endsWith("?"))
         || (provider === "trinks" && trinksActiveCompletionClaim(finalResponse));
     const hasImpliedFinalizationClaim = (isNewBookingFinalStep || !!trinksOfferSelection)
@@ -8629,17 +8634,15 @@ async function callAIAgent(
       // a reserva que a resposta acabou de afirmar foi criada agora.
       const successfulWriteThisTurn = (logToolCalls || []).some((tc: any) =>
         tc
-        && _phantomCfg.bookingToolNames.includes(tc.name)
+        && (_phantomCfg.bookingToolNames.includes(tc.name) || (provider === "trinks" && tc.name === "editar_agendamento"))
         && !tc.blocked
         && tc?.result
         && !tc.result.error
         && tc.result.blocked !== true
         && (tc.result.ok === true || tc.result.success === true || tc.result.appointment_id || tc.result.id || tc.result.agendamentoId)
       );
-      const recentBookingSuccess = provider === "appbarber"
+      const recentBookingSuccess = (provider === "appbarber" || provider === "trinks")
         ? successfulWriteThisTurn
-        : provider === "trinks" && trinksOfferSelection
-        ? (logToolCalls || []).some((tc) => trinksHasPositiveCreation(tc))
         : (sessionState.recentCompletedActions || []).some((a) => a.category === "booking" && a.status === "success");
 
       // 2ª fonte de legitimidade: busca recente bem-sucedida de agendamento
@@ -8651,10 +8654,10 @@ async function callAIAgent(
       // isActiveBookingLookupStillValid.
       const activeLookupThisTurn = (logToolCalls || []).some((tc: any) => {
         if (!tc || !_phantomCfg.searchToolNames.includes(tc.name) || tc.blocked || tc?.result?.error) return false;
-        const total = Number(tc?.result?.total ?? tc?.result?.count ?? 0);
+        const total = Number(tc?.result?.total ?? tc?.result?.count ?? tc?.result?.totalAtivos ?? 0);
         return total > 0 || (Array.isArray(tc?.result?.appointments) && tc.result.appointments.length > 0);
       });
-      const lookupLegit = (provider !== "appbarber" || activeLookupThisTurn)
+      const lookupLegit = ((provider !== "appbarber" && provider !== "trinks") || activeLookupThisTurn)
         && isActiveBookingLookupStillValid(sessionState)
         && responseCitesLookupBooking(finalResponse, sessionState);
       if (lookupLegit) {
@@ -8685,7 +8688,7 @@ async function callAIAgent(
       const responseCitesSearchedSlot = _sessionSlots.some((s) => s?.start_time && _responseTimes.has(String(s.start_time).slice(0, 5)));
       const hasStructuredNewBookingEvidence = isNewBookingFinalStep || availabilitySearchThisTurn || responseCitesSearchedSlot || !!trinksOfferSelection;
 
-      if (provider !== "appbarber" && !recentBookingSuccess && !lookupLegit && !hasStructuredNewBookingEvidence) {
+      if (provider !== "appbarber" && provider !== "trinks" && !recentBookingSuccess && !lookupLegit && !hasStructuredNewBookingEvidence) {
         console.warn(`[PhantomConfirmationGuard] SHADOW: texto parecia promessa de criação, mas sem 2ª fonte estruturada (final_step=${isNewBookingFinalStep} availability_tool=${availabilitySearchThisTurn} cita_slot=${responseCitesSearchedSlot}). Resposta mantida.`);
         logToolCalls.push({
           name: "__phantom_guard__",
