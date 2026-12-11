@@ -213,6 +213,38 @@ export function trinksSenderLocalPhone(phoneNumber: unknown): string | null {
   return digits.length === 10 || digits.length === 11 ? digits : null;
 }
 
+// ===================== DIA DA SEMANA PRONTO (calculado por código) =====================
+// 11/12 (Thallys, 04–10/12): a Trinks devolve só "2026-12-21T09:40:00" e a IA deduzia o
+// dia da semana sozinha — errou 4 vezes na semana ("terça, 21/12" era segunda; "sexta,
+// 19/12" era sábado; criou quarta e escreveu "quinta, 10/12"). Mesmo remédio já usado no
+// AppBarber (caso Buzz 03/12), em função PRÓPRIA da Trinks: nenhuma API depende de outra.
+const TRINKS_WEEKDAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+export function trinksWeekdayName(value: unknown): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(String(value ?? "").trim());
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
+  return TRINKS_WEEKDAYS[date.getUTCDay()];
+}
+/** "segunda-feira, 21/12, às 09h40" a partir de "2026-12-21T09:40:00" (hora só se houver).
+ * Hoje/amanhã (horário de Brasília) vêm escritos: "amanhã, terça-feira, 15/12" — a IA
+ * também errava o "amanhã" (disse "amanhã, terça" numa quarta, para 15/12). */
+export function trinksDateLabel(value: unknown, nowMs: number = Date.now()): string | null {
+  const s = String(value ?? "").trim();
+  const weekday = trinksWeekdayName(s);
+  if (!weekday) return null;
+  const dm = `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+  const brt = new Date(nowMs - 3 * 60 * 60 * 1000);
+  const ymd = (d: Date) => d.toISOString().slice(0, 10);
+  const today = ymd(brt);
+  const tomorrow = ymd(new Date(brt.getTime() + 24 * 60 * 60 * 1000));
+  const rel = s.slice(0, 10) === today ? "hoje, " : s.slice(0, 10) === tomorrow ? "amanhã, " : "";
+  const t = /T(\d{2}):(\d{2})/.exec(s);
+  return t ? `${rel}${weekday}, ${dm}, às ${t[1]}h${t[2]}` : `${rel}${weekday}, ${dm}`;
+}
+const TRINKS_DATE_RULE = "Ao citar esta data ao cliente, use EXATAMENTE o dia da semana informado aqui — não calcule outro.";
+
 export function buildTrinksTools(tenant: any) {
   if (!tenant.trinks_api_key || !tenant.trinks_establishment_id) return undefined;
 
@@ -992,6 +1024,14 @@ export async function executeTrinksTool(tenant: any, toolCall: any, phoneNumber?
             (parsed as any).dica = `${(parsed as any).dica || ""}${extra}`.trim();
           }
 
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const label = trinksDateLabel(args.data);
+            if (label) {
+              (parsed as any).diaSemana = trinksWeekdayName(args.data);
+              (parsed as any).dataConsultada = label;
+              (parsed as any).regraData = TRINKS_DATE_RULE;
+            }
+          }
           return parsed;
         } catch { return { error: `Status ${res.status}`, raw: text.slice(0, 200) }; }
       }
@@ -1025,6 +1065,8 @@ export async function executeTrinksTool(tenant: any, toolCall: any, phoneNumber?
           profissional: a.profissional?.nome,
           clienteId: a.cliente?.id,
           dataHoraInicio: a.dataHoraInicio,
+          diaSemana: trinksWeekdayName(a.dataHoraInicio),
+          quando: trinksDateLabel(a.dataHoraInicio),
           duracaoEmMinutos: a.duracaoEmMinutos,
           valor: a.valor,
           servicoId: a.servico?.id,
@@ -1251,7 +1293,16 @@ export async function executeTrinksTool(tenant: any, toolCall: any, phoneNumber?
             message: "Trinks limitou as requisições (429). Aguarde alguns segundos e tente criar o agendamento novamente — a ação NÃO foi concluída.",
           };
         }
-        try { return JSON.parse(text); } catch { return { error: `Status ${res.status}`, raw: text.slice(0, 200) }; }
+        try {
+          const created = JSON.parse(text);
+          const label = trinksDateLabel(args.dataHoraInicio);
+          if (res.ok && label && created && typeof created === "object" && !Array.isArray(created) && !created.error) {
+            created.diaSemana = trinksWeekdayName(args.dataHoraInicio);
+            created.quando = label;
+            created.regraData = TRINKS_DATE_RULE;
+          }
+          return created;
+        } catch { return { error: `Status ${res.status}`, raw: text.slice(0, 200) }; }
       }
 
       case "cancelar_agendamento": {
@@ -1414,7 +1465,10 @@ export async function executeTrinksTool(tenant: any, toolCall: any, phoneNumber?
           await new Promise((r) => setTimeout(r, wait));
         }
         if (res.status === 200 || res.status === 204) {
-          return { success: true, message: "Agendamento alterado com sucesso" };
+          const label = trinksDateLabel(args.dataHoraInicio);
+          return label
+            ? { success: true, message: "Agendamento alterado com sucesso", diaSemana: trinksWeekdayName(args.dataHoraInicio), quando: label, regraData: TRINKS_DATE_RULE }
+            : { success: true, message: "Agendamento alterado com sucesso" };
         }
         if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
           return {
