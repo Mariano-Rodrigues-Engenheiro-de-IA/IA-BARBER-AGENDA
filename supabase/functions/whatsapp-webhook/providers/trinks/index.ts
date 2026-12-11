@@ -68,11 +68,18 @@ export function trinksClaimsCompletedBooking(value: unknown): boolean {
   if (!text) return false;
   const completedClaim = /\b(?:(?:j[aá]\s+)?(?:agendei|reservei|marquei)|(?:j[aá]\s+)?deixei(?:\s+(?:seu|o))?\s+(?:hor[aá]rio\s+)?(?:agendad[oa]|reservad[oa]|marcad[oa]|confirmad[oa])|acabe[io]\s+de\s+(?:agendar|reservar|marcar)|criei\s+(?:o\s+)?(?:seu\s+)?agendamento|criei\s+(?:a\s+)?(?:sua\s+)?reserva|marcamos\s+(?:seu|o)\s+hor[aá]rio|(?:(?:seu|o)\s+(?:hor[aá]rio|agendamento)|(?:sua|a)\s+reserva)[^.!?]{0,80}\b(?:est[aá]|ficou|foi)\s+(?:agendad[oa]|confirmad[oa]|marcad[oa]|reservad[oa])|(?:seu|sua|seus|suas)\s+[^.!?,]{0,40}?\b(?:ficam?|ficou|ficaram|est[aá]|est[aã]o|foi|foram)\s+(?:agendad|confirmad|marcad|reservad)[oa]s?|(?:agendamento|reserva|hor[aá]rio)\s+(?:agendad[oa]|confirmad[oa]|marcad[oa]|reservad[oa])|^\s*(?:agendad[oa]|confirmad[oa]|reservad[oa]|remarcad[oa]))\b/i;
   const negated = /\bn[ãa]o\s+(?:foi\s+|est[áa]\s+|ficou\s+|consegui\s+)?(?:agend|reserv|marc|confirm)/i;
+  // 11/12 (Thallys): formas que passavam sem "seu" — "Está confirmado hoje às 18h40",
+  // "te esperamos às 18h com o Tallys", "Selagem incluída no seu corte".
+  // "te esperamos" só conta com horário na frase: "Tudo certo! Te esperamos aqui." é despedida.
+  const statedConfirmed = /^(?:(?:perfeito|pronto|beleza|show|tudo\s+certo|certo|combinado|ok|ent[aã]o)[\s,!.:-]*)*(?:j[aá]\s+)?(?:est[aá]|t[aá]|fica|ficou)\s+(?:tudo\s+)?(?:confirmad|agendad|marcad|reservad)[oa]s?\b/i;
+  const awaitingAtTime = /\b(?:te|lhe|os|as)\s+esperamos\b[^.!?]{0,60}?\b(?:[01]?\d|2[0-3])\s*(?:h|:)\s*(?:[0-5]\d)?\b/i;
+  const addedToBooking = /\b(?:inclu[ií]d[oa]s?|adicionad[oa]s?|acrescentad[oa]s?)\s+(?:no|na|ao)\s+(?:seu|sua)\s+(?:corte|hor[aá]rio|agendamento|atendimento|reserva)\b/i;
   return text
     .split(/(?<=[.!?])\s+/)
     .map((sentence) => sentence.trim())
     .filter(Boolean)
-    .some((sentence) => !sentence.endsWith("?") && completedClaim.test(sentence) && !negated.test(sentence));
+    .some((sentence) => !sentence.endsWith("?") && !negated.test(sentence)
+      && (completedClaim.test(sentence) || statedConfirmed.test(sentence) || awaitingAtTime.test(sentence) || addedToBooking.test(sentence)));
 }
 export function trinksActiveCompletionClaim(text: string): boolean {
   return text.split(/(?<=[.!?])\s+/).some((s) =>

@@ -213,3 +213,26 @@ describe("Trinks — detector próprio, sem depender de outra API", () => {
     expect(guard).toContain("const claims = trinksClaimsCompletedBooking(text)");
   });
 });
+
+describe("Trinks — frases sem 'seu' (Thallys 11/12)", () => {
+  it("reconhece 'Está confirmado', 'te esperamos às HH' e 'incluída no seu corte'", () => {
+    for (const t of [
+      "Perfeito! Está confirmado hoje às 18h40 com o Tallys para a avaliação. Te esperamos.",
+      "Perfeito, está confirmado hoje às 11h40 com o Tallys. Te esperamos!",
+      "Perfeito, te esperamos às 18h com o Tallys para a barba. Qualquer coisa me chama.",
+      "Perfeito! Selagem incluída no seu corte com o Ramon na sexta, às 9h. Te esperamos.",
+      "Perfeito, tá confirmado para quarta da semana que vem às 14h com o Vinicius.",
+    ]) expect(trinksClaimsCompletedBooking(t)).toBe(true);
+  });
+  it("não pega despedida sem horário, pergunta nem negação", () => {
+    for (const t of [
+      "Tudo certo! Te esperamos aqui.",
+      "Perfeito! Te esperamos.",
+      "Por nada! Te esperamos na quarta.",
+      "Está confirmado para hoje às 15h?",
+      "Ainda não está confirmado, preciso do seu nome.",
+      "Pra hoje tenho 14h ou 15h20. Qual prefere?",
+    ]) expect(trinksClaimsCompletedBooking(t)).toBe(false);
+  });
+});
+
