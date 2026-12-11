@@ -6,7 +6,7 @@ const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY")!;
 
 const AI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
-const MODEL = "gpt-5-mini";
+const MODEL = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-5.4-mini").trim(); // 11/12/2026: gpt-5-mini desligado pela OpenAI
 
 const SYSTEM_PROMPT =
   "Você é um extrator de memória persistente de CRM para um salão/barbearia. " +

@@ -33,7 +33,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 // Modelo fixo aprovado: o mesmo do agente de atendimento.
-const AUDITOR_MODEL = "gpt-5-mini";
+const AUDITOR_MODEL = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-5.4-mini").trim(); // 11/12/2026: gpt-5-mini desligado pela OpenAI
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const MAX_ATTEMPTS = 6;
 

@@ -5602,7 +5602,7 @@ async function classifyPendingBookings(params: {
     // o content e caía no fallback. Damos folga generosa (é JSON curto de saída).
     max_completion_tokens: isGpt5 ? 1500 : 300,
     response_format: { type: "json_object" },
-    ...(isGpt5 ? { reasoning_effort: "minimal" } : {}),
+    ...(isGpt5 ? { reasoning_effort: "none" } : {}),
   });
 
   try {
@@ -5816,7 +5816,12 @@ async function callAIAgent(
     );
   }
   // Always use OpenAI direct. Audio is transcribed via Whisper (transcribeAudioViaGemini) before reaching the chat model.
-  const modelUsed = "gpt-5-mini";
+  // 11/12/2026: a OpenAI DESLIGOU o gpt-5-mini (404 "model has been deprecated").
+  // gpt-5.4-mini: mesma família, Chat Completions + function calling, sem o
+  // reasoning "minimal" (usa "none"). A família GPT-6 exige Responses API para
+  // tools — não serve aqui sem reescrever a chamada. OPENAI_CHAT_MODEL troca o
+  // modelo sem novo deploy de código.
+  const modelUsed = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-5.4-mini").trim();
   const aiEndpoint = "https://api.openai.com/v1/chat/completions";
   const aiAuthKey = OPENAI_API_KEY;
   console.log(`AI provider: OpenAI direct, model: ${modelUsed}`);
@@ -5993,7 +5998,7 @@ async function callAIAgent(
         ],
         max_completion_tokens: 1200,
       };
-      if (modelUsed.includes("gpt-5")) summaryBody.reasoning_effort = "minimal";
+      if (modelUsed.includes("gpt-5")) summaryBody.reasoning_effort = "none";
       const resp = await fetchAIWithRetry(JSON.stringify(summaryBody), "summary extractor");
       if (!resp.ok) {
         const errText = await resp.text();
@@ -9820,7 +9825,7 @@ async function callAIAgent(
           ].join(" ");
           messages.push({ role: "system", content: nudge });
           const altBody: any = { model: modelUsed, messages, max_completion_tokens: 500, tool_choice: "none" };
-          if (modelUsed.includes("gpt-5")) altBody.reasoning_effort = "minimal";
+          if (modelUsed.includes("gpt-5")) altBody.reasoning_effort = "none";
           const altResp = await fetchAIWithRetry(JSON.stringify(altBody), "guard-alternatives-answer");
           if (altResp.ok) {
             const altJson: any = await altResp.json();
@@ -10077,7 +10082,7 @@ async function callAIAgent(
                 ].join(" "),
               });
               const altBody2: any = { model: modelUsed, messages, max_completion_tokens: 500, tool_choice: "none" };
-              if (modelUsed.includes("gpt-5")) altBody2.reasoning_effort = "minimal";
+              if (modelUsed.includes("gpt-5")) altBody2.reasoning_effort = "none";
               const altResp2 = await fetchAIWithRetry(JSON.stringify(altBody2), "guard-late-alternatives-answer");
               if (altResp2.ok) {
                 const altJson2: any = await altResp2.json();
