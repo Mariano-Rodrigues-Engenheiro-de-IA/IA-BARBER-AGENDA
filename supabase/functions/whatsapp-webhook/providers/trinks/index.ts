@@ -491,7 +491,17 @@ function trinksIsActionableAppointment(appointment: any): boolean {
   return !finalStatuses.some((s) => statusName.includes(s));
 }
 
-async function trinksFetchAgendamentos(baseUrl: string, headers: Record<string, string>, params: Record<string, string | number>): Promise<any[]> {
+// 11/12 (Thallys, 04–10/12): /agendamentos?clienteId= levava 429 e a falha virava
+// lista vazia — buscar_agendamento respondia "Nenhum agendamento" pra quem tinha
+// horário (cancelamento não feito, "não achei seu agendamento"). Agora usa o mesmo
+// GET com backoff das outras leituras (trinksGetWithRetry) e devolve o status da
+// falha, em vez de esconder dentro de uma lista vazia.
+async function trinksFetchAgendamentos(
+  baseUrl: string,
+  headers: Record<string, string>,
+  params: Record<string, string | number>,
+  retry = true,
+): Promise<{ list: any[]; failedStatus: number | null }> {
   const { dataInicio, dataFim } = trinksAgendaWindow();
   const search = new URLSearchParams({ dataInicio, dataFim });
   for (const [key, value] of Object.entries(params)) {
@@ -499,24 +509,32 @@ async function trinksFetchAgendamentos(baseUrl: string, headers: Record<string, 
   }
 
   try {
-    const r = await fetch(`${baseUrl}/agendamentos?${search.toString()}`, { headers });
-    const j = await r.json();
+    const url = `${baseUrl}/agendamentos?${search.toString()}`;
+    const r = retry ? await trinksGetWithRetry(url, headers, "buscar_agendamento") : await fetch(url, { headers });
+    const j = await r.json().catch(() => null);
     if (!r.ok) {
       console.warn(`[Trinks] falha /agendamentos ${search.toString()}: status=${r.status} body=${JSON.stringify(j).slice(0, 300)}`);
-      return [];
+      return { list: [], failedStatus: r.status };
     }
     const list = Array.isArray(j?.data) ? j.data : (Array.isArray(j) ? j : []);
-    return list;
+    return { list, failedStatus: null };
   } catch (e) {
     console.warn(`[Trinks] falha /agendamentos ${search.toString()}: ${(e as Error).message}`);
-    return [];
+    return { list: [], failedStatus: 0 };
+  }
+}
+
+/** Consulta por clienteId falhou (após os retries): resultado vazio NÃO é confiável. */
+export class TrinksAgendaReadError extends Error {
+  constructor(public status: number) {
+    super(`Trinks /agendamentos falhou (HTTP ${status})`);
   }
 }
 
 // Lista agendamentos acionáveis por clienteId e, como fallback obrigatório, por telefone direto.
 // Na Trinks existem casos em que /clientes?telefone retorna um cadastro, mas /agendamentos?clienteId
 // não traz o agendamento que /agendamentos?telefone encontra. Por isso usamos os dois caminhos.
-export async function trinksListActiveByClienteIds(baseUrl: string, headers: Record<string, string>, clienteIds: number[], phone?: string, opts?: { includeInactive?: boolean }): Promise<any[]> {
+export async function trinksListActiveByClienteIds(baseUrl: string, headers: Record<string, string>, clienteIds: number[], phone?: string, opts?: { includeInactive?: boolean; failOnReadError?: boolean }): Promise<any[]> {
   const queries: Record<string, string | number>[] = [];
   for (const cid of clienteIds) {
     if (Number.isFinite(Number(cid))) queries.push({ clienteId: Number(cid) });
@@ -526,7 +544,19 @@ export async function trinksListActiveByClienteIds(baseUrl: string, headers: Rec
   }
   if (queries.length === 0) return [];
 
-  const results = await Promise.all(queries.map((params) => trinksFetchAgendamentos(baseUrl, headers, params)));
+  // Em sequência (antes eram ~6 chamadas simultâneas — a rajada era o que
+  // disparava o 429 da Trinks).
+  const results: any[][] = [];
+  let clienteIdFailStatus: number | null = null;
+  for (const params of queries) {
+    // Retry só na consulta por clienteId (a confiável); a por telefone é complemento.
+    const { list, failedStatus } = await trinksFetchAgendamentos(baseUrl, headers, params, "clienteId" in params);
+    if (failedStatus !== null && "clienteId" in params && clienteIdFailStatus === null) clienteIdFailStatus = failedStatus;
+    results.push(list);
+  }
+  // A consulta por clienteId é a fonte confiável; se ela falhou, "nenhum agendamento"
+  // seria mentira. Quem pede (buscar_agendamento) recebe o erro e diz que não conseguiu consultar.
+  if (opts?.failOnReadError && clienteIdFailStatus !== null) throw new TrinksAgendaReadError(clienteIdFailStatus);
   const seen = new Set<number>();
   const out: any[] = [];
   for (const list of results) {
@@ -974,7 +1004,13 @@ export async function executeTrinksTool(tenant: any, toolCall: any, phoneNumber?
           return { data: [], message: "Cliente não encontrado" };
         }
 
-        const activeRaw = await trinksListActiveByClienteIds(baseUrl, headers, clienteIds, resolvePhone, { includeInactive: true });
+        let activeRaw: any[];
+        try {
+          activeRaw = await trinksListActiveByClienteIds(baseUrl, headers, clienteIds, resolvePhone, { includeInactive: true, failOnReadError: true });
+        } catch (e) {
+          if (e instanceof TrinksAgendaReadError) return trinksReadFailure("os agendamentos do cliente", e.status);
+          throw e;
+        }
         const allActive = activeRaw.map((a: any) => ({
           id: a.id,
           status: a.status?.nome,

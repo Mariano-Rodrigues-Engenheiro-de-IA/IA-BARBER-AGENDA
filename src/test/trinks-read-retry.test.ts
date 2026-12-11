@@ -230,3 +230,62 @@ describe("caso real 26/10 (Thallys): falha de listar_servicos não manda escalar
     expect(out.dica).toContain("chame-a imediatamente");
   });
 });
+
+// 11/12 — Thallys Barber: /agendamentos?clienteId= levava 429 e virava "Nenhum agendamento".
+describe("Trinks: buscar_agendamento não confunde 429 com 'nenhum agendamento'", () => {
+  const phone = "5516992436256";
+  const cliente = { data: [{ id: 94663140, nome: "Bernardo", telefones: [{ ddi: "55", ddd: "16", telefone: "992436256" }] }] };
+  const booking = { data: [{ id: 553898503, status: { id: 4, nome: "Confirmado" }, cliente: { id: 94663140, nome: "Bernardo" },
+    servico: { id: 3417474, nome: "Corte" }, profissional: { id: 415313, nome: "Ramon" }, dataHoraInicio: "2099-12-10T15:00:00", duracaoEmMinutos: 40 }] };
+  const route = (agendaByCliente: () => Response) => vi.fn(async (url: string) => {
+    if (url.includes("/clientes?")) return json(200, url.includes("telefone=16992436256") || url.includes("telefone=5516992436256") ? cliente : { data: [] });
+    if (url.includes("/agendamentos?") && url.includes("clienteId=")) return agendaByCliente();
+    if (url.includes("/agendamentos?")) return json(200, { data: [] });
+    return json(404, {});
+  });
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("429 seguido de 200 na consulta por clienteId: acha o agendamento (retry)", async () => {
+    vi.useFakeTimers();
+    const replies = [json(429, { message: "Too Many Requests" }), json(200, booking)];
+    vi.stubGlobal("fetch", route(() => replies.shift() ?? json(200, booking)));
+    const p = executeTrinksTool(tenant, call("buscar_agendamento", { telefone: "16992436256" }), phone);
+    await vi.runAllTimersAsync();
+    const r = await p;
+    expect(r.totalAtivos).toBe(1);
+    expect(r.data[0].id).toBe(553898503);
+  });
+
+  it("429 persistente: devolve falha técnica, nunca 'Nenhum agendamento encontrado'", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", route(() => json(429, { message: "Too Many Requests" })));
+    const p = executeTrinksTool(tenant, call("buscar_agendamento", { telefone: "16992436256" }), phone);
+    await vi.runAllTimersAsync();
+    const r = await p;
+    expect(r.error).toContain("HTTP 429");
+    expect(r.falha_tecnica).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("Nenhum agendamento");
+  });
+
+  it("consultas ao /agendamentos saem uma por vez (sem rajada)", async () => {
+    let inFlight = 0, maxInFlight = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/clientes?")) return json(200, cliente);
+      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return json(200, url.includes("clienteId=") ? booking : { data: [] });
+    }));
+    const r = await executeTrinksTool(tenant, call("buscar_agendamento", { telefone: "16992436256" }), phone);
+    expect(r.totalAtivos).toBe(1);
+    expect(maxInFlight).toBe(1);
+  });
+});
