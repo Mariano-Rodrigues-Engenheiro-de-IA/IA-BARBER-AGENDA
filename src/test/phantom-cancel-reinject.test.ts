@@ -50,7 +50,7 @@ describe("phantom_cancel_guard (remarcação sem cancelar)", () => {
     }
     const fn = idx.slice(idx.indexOf("function finalAnswerTokenLimits"), idx.indexOf("function finalAnswerTokenLimits") + 400);
     expect(fn).toContain("max_completion_tokens: 4096");
-    expect(fn).toContain('reasoning_effort: "low"');
+    expect(fn).toContain('reasoning_effort: "none"');
   });
 
   it("reinjeção do RescheduleGuard (cancelou o antigo, novo falhou) não usa 700 tokens fixos", () => {
@@ -58,7 +58,7 @@ describe("phantom_cancel_guard (remarcação sem cancelar)", () => {
     expect(k).toBeGreaterThan(-1);
     const trecho = idx.slice(k - 700, k);
     expect(trecho).toContain("max_completion_tokens: _isGpt5Resched ? 4096 : 700");
-    expect(trecho).toContain('reasoning_effort: "low"');
+    expect(trecho).toContain('reasoning_effort: "none"');
   });
 
   it("a reinjeção manda passar novo_horario no cancelamento (a trava de remarcação exige esse campo)", () => {

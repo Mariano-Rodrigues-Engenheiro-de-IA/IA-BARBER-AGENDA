@@ -5076,8 +5076,8 @@ const PHANTOM_GUARD_CONFIG_BY_PROVIDER: Record<string, PhantomGuardConfig> = {
 // "Ops, tive um probleminha" + transferência. Mesmo ajuste das reinjeções com
 // ferramenta (limite 4096 + esforço "low").
 function finalAnswerTokenLimits(model: string): Record<string, unknown> {
-  return String(model || "").includes("gpt-5")
-    ? { max_completion_tokens: 4096, reasoning_effort: "low" }
+  return /gpt-[56]/.test(String(model || ""))
+    ? { max_completion_tokens: 4096, reasoning_effort: "none" }
     : { max_completion_tokens: 500 };
 }
 
@@ -5591,7 +5591,7 @@ async function classifyPendingBookings(params: {
     'Responda APENAS em JSON: {"total_bookings_requested": <numero>, "distinct_people": <numero>, "distinct_times": <numero>, "distinct_professionals": <numero>, "same_visit_services_only": <boolean>, "ambiguous": <boolean>, "requested_items": [{"person_name": <string|null>, "service_name": <string|null>, "service_code": <number|null>, "date": <string|null>, "time": <string|null>, "professional_name": <string|null>, "professional_code": <number|null>}], "reasoning": "<curto>"}',
   ].join("\n");
 
-  const isGpt5 = modelUsed.includes("gpt-5");
+  const isGpt5 = /gpt-[56]/.test(modelUsed);
   const body = JSON.stringify({
     model: modelUsed,
     messages: [
@@ -5821,6 +5821,9 @@ async function callAIAgent(
   // reasoning "minimal" (usa "none"). A família GPT-6 exige Responses API para
   // tools — não serve aqui sem reescrever a chamada. OPENAI_CHAT_MODEL troca o
   // modelo sem novo deploy de código.
+  // ⚠️ gpt-5.4-mini / GPT-6 no /v1/chat/completions só aceitam function tools com
+  // reasoning_effort "none" (400 "Function tools with reasoning_effort are not
+  // supported"). Por isso todos os reasoning_effort deste arquivo são "none".
   const modelUsed = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-5.4-mini").trim();
   const aiEndpoint = "https://api.openai.com/v1/chat/completions";
   const aiAuthKey = OPENAI_API_KEY;
@@ -5998,7 +6001,7 @@ async function callAIAgent(
         ],
         max_completion_tokens: 1200,
       };
-      if (modelUsed.includes("gpt-5")) summaryBody.reasoning_effort = "none";
+      if (/gpt-[56]/.test(modelUsed)) summaryBody.reasoning_effort = "none";
       const resp = await fetchAIWithRetry(JSON.stringify(summaryBody), "summary extractor");
       if (!resp.ok) {
         const errText = await resp.text();
@@ -6098,8 +6101,8 @@ async function callAIAgent(
       max_completion_tokens: 800,
     };
     // Minimize reasoning latency on gpt-5* models — natural reply doesn't need deep reasoning
-    if (modelUsed.includes("gpt-5")) {
-      finalBodyPayload.reasoning_effort = "low";
+    if (/gpt-[56]/.test(modelUsed)) {
+      finalBodyPayload.reasoning_effort = "none";
     }
     const finalBodyStr = JSON.stringify(finalBodyPayload);
 
@@ -6464,8 +6467,8 @@ async function callAIAgent(
   // "high" 64-76s (descartado por inviável). "minimal" ainda não foi
   // confirmado contra caso real de múltiplos agendamentos (TIPO 1/TIPO 2)
   // com o prompt completo — retomar esse teste antes de mudar de novo.
-  if (modelUsed.includes("gpt-5")) {
-    requestBody.reasoning_effort = "low";
+  if (/gpt-[56]/.test(modelUsed)) {
+    requestBody.reasoning_effort = "none";
   }
   if (tools && tools.length > 0) {
     requestBody.tools = tools;
@@ -8322,8 +8325,8 @@ async function callAIAgent(
 
     const roundBody: any = { model: modelUsed, messages, max_completion_tokens: 4096 };
     // Minimize reasoning latency on gpt-5* models — saves 10-20s per round
-    if (modelUsed.includes("gpt-5")) {
-      roundBody.reasoning_effort = "low";
+    if (/gpt-[56]/.test(modelUsed)) {
+      roundBody.reasoning_effort = "none";
     }
     if (tools && tools.length > 0) {
       roundBody.tools = tools;
@@ -8769,7 +8772,7 @@ async function callAIAgent(
             // e nenhum tool_call. Não foi o modelo "decidindo" ignorar a instrução — ele
             // ficou sem espaço no meio do processo. Mesmo ajuste já usado em outro ponto
             // do código para esse mesmo problema (ver isGpt5 ~:4662, subiu de 200→1500).
-            const _isGpt5Reinject = modelUsed.includes("gpt-5");
+            const _isGpt5Reinject = /gpt-[56]/.test(modelUsed);
             const retryBody = {
               model: modelUsed,
               messages,
@@ -8780,7 +8783,7 @@ async function callAIAgent(
               // (finish_reason "length", sem texto nem ferramenta). Mesmo ajuste da
               // chamada principal: esforço "low" e limite de 4096.
               max_completion_tokens: _isGpt5Reinject ? 4096 : 700,
-              ...(_isGpt5Reinject ? { reasoning_effort: "low" } : {}),
+              ...(_isGpt5Reinject ? { reasoning_effort: "none" } : {}),
             };
             const retryResp = await fetchAIWithRetry(JSON.stringify(retryBody), `phantom-confirmation-reinject-r${round + 1}`);
             if (!retryResp.ok) break;
@@ -9004,7 +9007,7 @@ async function callAIAgent(
               });
               // Em código: a comanda nova não pode ser cancelada durante esta recuperação.
               if (Number(newInvoice) > 0) (sessionState as any).appbarberProtectedInvoiceCodes = [Number(newInvoice)];
-              const _isGpt5Cancel = modelUsed.includes("gpt-5");
+              const _isGpt5Cancel = /gpt-[56]/.test(modelUsed);
               let anyToolExecuted = false;
               let assistantText = "";
               for (let round = 0; round < 2; round++) {
@@ -9015,7 +9018,7 @@ async function callAIAgent(
                     tools: buildToolsForProvider(provider, tenant),
                     tool_choice: "auto",
                     max_completion_tokens: _isGpt5Cancel ? 4096 : 700,
-                    ...(_isGpt5Cancel ? { reasoning_effort: "low" } : {}),
+                    ...(_isGpt5Cancel ? { reasoning_effort: "none" } : {}),
                   }),
                   `phantom-cancel-reinject-r${round + 1}`,
                 );
@@ -9201,7 +9204,7 @@ async function callAIAgent(
               "2) Se existir agendamento ativo, confirme com o horário/data/profissional exatos retornados.\n" +
               "3) Se não existir nenhum, diga isso com naturalidade e ofereça remarcar — nunca confirme um horário que a agenda não mostra.",
           });
-          const _isGpt5Stale = modelUsed.includes("gpt-5");
+          const _isGpt5Stale = /gpt-[56]/.test(modelUsed);
           let anyToolExecuted = false;
           let assistantText = "";
           for (let round = 0; round < 2; round++) {
@@ -9212,7 +9215,7 @@ async function callAIAgent(
                 tools: buildToolsForProvider(provider, tenant),
                 tool_choice: "auto",
                 max_completion_tokens: _isGpt5Stale ? 4096 : 700,
-                ...(_isGpt5Stale ? { reasoning_effort: "low" } : {}),
+                ...(_isGpt5Stale ? { reasoning_effort: "none" } : {}),
               }),
               `stale-confirmation-reinject-r${round + 1}`,
             );
@@ -9356,14 +9359,14 @@ async function callAIAgent(
         messages.push(nudge);
         // gpt-5-mini conta o raciocínio dentro do limite: com 700 ele pode gastar tudo pensando
         // e não sair nem tool_call nem texto (cliente fica sem agendamento após o cancelamento).
-        const _isGpt5Resched = modelUsed.includes("gpt-5");
+        const _isGpt5Resched = /gpt-[56]/.test(modelUsed);
         const retryBody = {
           model: modelUsed,
           messages,
           tools: buildToolsForProvider(provider, tenant),
           tool_choice: "auto",
           max_completion_tokens: _isGpt5Resched ? 4096 : 700,
-          ...(_isGpt5Resched ? { reasoning_effort: "low" } : {}),
+          ...(_isGpt5Resched ? { reasoning_effort: "none" } : {}),
         };
         const retryResp = await fetchAIWithRetry(JSON.stringify(retryBody), "reschedule-guard-reinject");
         if (retryResp.ok) {
@@ -9825,7 +9828,7 @@ async function callAIAgent(
           ].join(" ");
           messages.push({ role: "system", content: nudge });
           const altBody: any = { model: modelUsed, messages, max_completion_tokens: 500, tool_choice: "none" };
-          if (modelUsed.includes("gpt-5")) altBody.reasoning_effort = "none";
+          if (/gpt-[56]/.test(modelUsed)) altBody.reasoning_effort = "none";
           const altResp = await fetchAIWithRetry(JSON.stringify(altBody), "guard-alternatives-answer");
           if (altResp.ok) {
             const altJson: any = await altResp.json();
@@ -9904,7 +9907,7 @@ async function callAIAgent(
             // empurrava esses turnos pro fallback técnico.
             tool_choice: _nameBlocked ? "auto" : _mbCfg.recoveryToolChoice,
           };
-          if (modelUsed.includes("gpt-5")) retryBody.reasoning_effort = "low";
+          if (/gpt-[56]/.test(modelUsed)) retryBody.reasoning_effort = "none";
           const retryResp = await fetchAIWithRetry(JSON.stringify(retryBody), `guard-reinject-${recoveryRound}`);
           if (!retryResp.ok) {
             recoveryError = `HTTP ${retryResp.status}`;
@@ -10082,7 +10085,7 @@ async function callAIAgent(
                 ].join(" "),
               });
               const altBody2: any = { model: modelUsed, messages, max_completion_tokens: 500, tool_choice: "none" };
-              if (modelUsed.includes("gpt-5")) altBody2.reasoning_effort = "none";
+              if (/gpt-[56]/.test(modelUsed)) altBody2.reasoning_effort = "none";
               const altResp2 = await fetchAIWithRetry(JSON.stringify(altBody2), "guard-late-alternatives-answer");
               if (altResp2.ok) {
                 const altJson2: any = await altResp2.json();
