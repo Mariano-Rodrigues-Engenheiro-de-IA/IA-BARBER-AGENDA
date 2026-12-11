@@ -6,6 +6,7 @@ import {
   trinksActiveCompletionClaim,
   trinksRecentOfferSelection,
   trinksHasPositiveCreation,
+  trinksClaimsCompletedBooking,
   trinksRecoveryClaimBlockReason,
   phantomGuardConfig,
   trinksPhantomRecoveryInstruction,
@@ -36,7 +37,7 @@ async function runGuard(provider: string, responses: Array<Record<string, unknow
     sessionState: { recentCompletedActions: [] }, logToolCalls, messages, logErrors: [],
     tenant: {}, phoneNumber: "5516997503361", supabase: {}, simulatorMode: true, modelUsed: "gpt-5-mini",
     trinksRecentOfferSelection, trinksActiveCompletionClaim, trinksHasPositiveCreation,
-    trinksRecoveryClaimBlockReason, trinksPhantomRecoveryInstruction, appBarberClaimsCompletedBooking,
+    trinksRecoveryClaimBlockReason, trinksPhantomRecoveryInstruction, appBarberClaimsCompletedBooking, trinksClaimsCompletedBooking,
     getLastAssistantMessage: () => String(hist[hist.length - 1]?.content ?? ""), isAffirmativeReply: () => false,
     isBookingTimeConfirmationPrompt: () => false, isActiveBookingLookupStillValid: () => false,
     responseCitesLookupBooking: () => false, buildToolsForProvider: () => [],
@@ -184,5 +185,31 @@ describe("Trinks — regras do AppBarber (Thallys 11/12)", () => {
     const calls = [{ name: "editar_agendamento", args: { dataHoraInicio: "2026-12-08T11:00:00" }, result: { success: true } }];
     expect(trinksRecoveryClaimBlockReason("Remarcado para hoje às 11h com o Ramon.", calls, true)).toBeNull();
     expect(trinksRecoveryClaimBlockReason("Remarcado para hoje às 14h com o Ramon.", calls, true)).not.toBeNull();
+  });
+});
+
+describe("Trinks — detector próprio, sem depender de outra API", () => {
+  it("reconhece a forma passiva dos casos reais e ignora pergunta/negação", () => {
+    for (const t of [
+      "Perfeito, Pedro! Seu horário está confirmado para hoje às 15h20 com o Vinicius.",
+      "Perfeito, Marcio! Seu corte e sobrancelha estão confirmados para amanhã às 15h20 com o Tallys.",
+      "Perfeito! Seu horário com o Ramon às 11h do dia 23/12 está confirmado.",
+      "Já agendei pra você às 10h.",
+    ]) expect(trinksClaimsCompletedBooking(t)).toBe(true);
+    for (const t of [
+      "Seu horário está confirmado para hoje às 15h20?",
+      "Seu horário não foi confirmado ainda.",
+      "Pra hoje tenho 14h ou 15h20. Qual prefere?",
+    ]) expect(trinksClaimsCompletedBooking(t)).toBe(false);
+  });
+  it("o arquivo da Trinks não importa nada de outra API", () => {
+    const trinksSrc = readFileSync(resolve(__dirname, "../../supabase/functions/whatsapp-webhook/providers/trinks/index.ts"), "utf8");
+    expect(trinksSrc).not.toMatch(/from\s+["'][^"']*(appbarber|bemp|frizzar|onebeleza)/i);
+  });
+  it("o caminho Trinks do guard não chama o detector do AppBarber", () => {
+    const guard = source.slice(start, end);
+    const trinksBranch = guard.slice(guard.indexOf('const hasExplicitCreationClaim = provider === "trinks"'), guard.indexOf('const hasImpliedFinalizationClaim'));
+    expect(trinksBranch.split(": (provider === \"appbarber\"")[0]).not.toContain("appBarberClaimsCompletedBooking");
+    expect(guard).toContain("const claims = trinksClaimsCompletedBooking(text)");
   });
 });

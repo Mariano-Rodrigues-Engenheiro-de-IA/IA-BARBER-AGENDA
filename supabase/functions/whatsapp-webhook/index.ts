@@ -118,6 +118,7 @@ import {
   trinksActiveCompletionClaim,
   trinksRecentOfferSelection,
   trinksHasPositiveCreation,
+  trinksClaimsCompletedBooking,
   trinksRecoveryClaimBlockReason,
   trinksPhantomRecoveryInstruction,
 } from "./providers/trinks/index.ts";
@@ -8602,14 +8603,16 @@ async function callAIAgent(
     // função do AppBarber já reconhece essa forma, sem gate de "resposta curta
     // do cliente" — reaproveitada aqui tal como está, sem alterar o AppBarber.
     // 11/12 (Thallys Barber, 16 confirmações fantasma em 7 dias, 0 pegas): a
-    // Trinks passa a usar o MESMO detector do AppBarber/Bemp, que reconhece a
-    // forma passiva ("seu horário está confirmado"). A legitimidade segue as
-    // regras do AppBarber logo abaixo (escrita neste turno ou busca neste turno).
-    const hasExplicitCreationClaim = (provider === "appbarber" || provider === "bemp" || provider === "trinks")
-      ? (appBarberClaimsCompletedBooking(finalResponse) || (provider === "trinks" && trinksActiveCompletionClaim(finalResponse)))
+    // Trinks reconhece a forma passiva ("seu horário está confirmado") com
+    // detector PRÓPRIO (providers/trinks → trinksClaimsCompletedBooking), sem
+    // depender do módulo de outra API. A legitimidade segue as mesmas regras
+    // já usadas no AppBarber (escrita neste turno ou busca neste turno).
+    const hasExplicitCreationClaim = provider === "trinks"
+      ? (trinksClaimsCompletedBooking(finalResponse) || trinksActiveCompletionClaim(finalResponse))
         && sentences.some((s: string) => !CANCEL_CONTEXT_RE.test(s))
-      : sentences.some((s: string) => LEGACY_CONFIRM_CLAIM_RE.test(s) && !CANCEL_CONTEXT_RE.test(s) && !s.endsWith("?"))
-        || (provider === "trinks" && trinksActiveCompletionClaim(finalResponse));
+      : (provider === "appbarber" || provider === "bemp")
+      ? appBarberClaimsCompletedBooking(finalResponse) && sentences.some((s: string) => !CANCEL_CONTEXT_RE.test(s))
+      : sentences.some((s: string) => LEGACY_CONFIRM_CLAIM_RE.test(s) && !CANCEL_CONTEXT_RE.test(s) && !s.endsWith("?"));
     const hasImpliedFinalizationClaim = (isNewBookingFinalStep || !!trinksOfferSelection)
       && sentences.some((s: string) => IMPLIED_FINALIZATION_RE.test(s) && !CANCEL_CONTEXT_RE.test(s) && !s.endsWith("?"));
     const claimsNewBookingConfirmed = !isHumanExistingBookingConfirmation
@@ -8743,7 +8746,7 @@ async function callAIAgent(
           // TRINKS: a mesma validação cobre todas as saídas textuais da recuperação.
           const acceptRecoveredText = (text: string): boolean => {
             if (provider !== "trinks") return true;
-            const claims = appBarberClaimsCompletedBooking(text) || trinksActiveCompletionClaim(text)
+            const claims = trinksClaimsCompletedBooking(text) || trinksActiveCompletionClaim(text)
               || text.split(/(?<=[.!?])\s+/).some((s) => IMPLIED_FINALIZATION_RE.test(s) && !s.endsWith("?") && !/\b(n[ãa]o|ainda|quando|se)\b/i.test(s));
             const reason = trinksRecoveryClaimBlockReason(text, logToolCalls, claims);
             if (!reason) return true;

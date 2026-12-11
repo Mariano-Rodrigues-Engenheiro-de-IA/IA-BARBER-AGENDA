@@ -56,6 +56,24 @@ type TrinksGuardCall = { name?: string; blocked?: boolean; args?: Record<string,
 const trinksGuardRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const TRINKS_NON_CREATION_RE = /\b(remarc\w*|cancel\w*|desmarc\w*|alter\w*|mudan[cç]a|trocar|retir\w*|produto\w*|fita\w*|pomada\w*|voc[eê]\s+agendou|j[aá]\s+(?:tenho|tem|est[aá])\s+agendado|(?:confirmar|confirma[cç][aã]o)\s+(?:seu|o)\s+hor[aá]rio|lembrete)\b/i;
+/**
+ * Detecta afirmação de reserva concluída na forma ativa ("agendei") ou passiva
+ * ("seu horário está confirmado", "seu corte e barba ficam confirmados").
+ * CÓPIA PRÓPRIA da Trinks (11/12) — mesmas frases que o AppBarber reconhece,
+ * mas sem depender do módulo dele: remover ou alterar outra API não pode mudar
+ * a Trinks. A legitimidade é validada pelo orquestrador.
+ */
+export function trinksClaimsCompletedBooking(value: unknown): boolean {
+  const text = String(value ?? "").trim();
+  if (!text) return false;
+  const completedClaim = /\b(?:(?:j[aá]\s+)?(?:agendei|reservei|marquei)|(?:j[aá]\s+)?deixei(?:\s+(?:seu|o))?\s+(?:hor[aá]rio\s+)?(?:agendad[oa]|reservad[oa]|marcad[oa]|confirmad[oa])|acabe[io]\s+de\s+(?:agendar|reservar|marcar)|criei\s+(?:o\s+)?(?:seu\s+)?agendamento|criei\s+(?:a\s+)?(?:sua\s+)?reserva|marcamos\s+(?:seu|o)\s+hor[aá]rio|(?:(?:seu|o)\s+(?:hor[aá]rio|agendamento)|(?:sua|a)\s+reserva)[^.!?]{0,80}\b(?:est[aá]|ficou|foi)\s+(?:agendad[oa]|confirmad[oa]|marcad[oa]|reservad[oa])|(?:seu|sua|seus|suas)\s+[^.!?,]{0,40}?\b(?:ficam?|ficou|ficaram|est[aá]|est[aã]o|foi|foram)\s+(?:agendad|confirmad|marcad|reservad)[oa]s?|(?:agendamento|reserva|hor[aá]rio)\s+(?:agendad[oa]|confirmad[oa]|marcad[oa]|reservad[oa])|^\s*(?:agendad[oa]|confirmad[oa]|reservad[oa]|remarcad[oa]))\b/i;
+  const negated = /\bn[ãa]o\s+(?:foi\s+|est[áa]\s+|ficou\s+|consegui\s+)?(?:agend|reserv|marc|confirm)/i;
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean)
+    .some((sentence) => !sentence.endsWith("?") && completedClaim.test(sentence) && !negated.test(sentence));
+}
 export function trinksActiveCompletionClaim(text: string): boolean {
   return text.split(/(?<=[.!?])\s+/).some((s) =>
     /\b(?:j[aá]\s+)?(?:deixei|deixamos)\b[^.!?]{0,160}\b(?:confirmad[oa]|reservad[oa]|marcad[oa]|agendad[oa]|garantid[oa])\b/i.test(s)
