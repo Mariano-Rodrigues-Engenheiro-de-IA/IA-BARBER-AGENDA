@@ -53,12 +53,15 @@ function num(v: unknown): number | null {
 export function summarizeOpenAiRequest(reqBody: string | null | undefined): Json {
   const req = safeParse(reqBody);
   if (!req) return { unparsed: true, chars: reqBody ? reqBody.length : 0 };
-  const messages = Array.isArray(req.messages) ? (req.messages as Array<Json>) : [];
+  // Chat Completions usa `messages`; Responses API usa `input` (14/12/2026).
+  const rawMsgs = Array.isArray(req.messages) ? req.messages : Array.isArray(req.input) ? req.input : [];
+  const messages = rawMsgs as Array<Json>;
   let promptChars = 0;
   for (const m of messages) {
     const c = (m as Json)?.content;
     if (typeof c === "string") promptChars += c.length;
     else if (Array.isArray(c)) promptChars += JSON.stringify(c).length;
+    else if (typeof (m as Json)?.output === "string") promptChars += String((m as Json).output).length;
   }
   const toolChoice = req.tool_choice;
   return {
@@ -66,8 +69,8 @@ export function summarizeOpenAiRequest(reqBody: string | null | undefined): Json
     messages: messages.length,
     tools: Array.isArray(req.tools) ? req.tools.length : 0,
     tool_choice: typeof toolChoice === "string" ? toolChoice : toolChoice ? "forced" : null,
-    max_completion_tokens: req.max_completion_tokens ?? null,
-    reasoning_effort: req.reasoning_effort ?? null,
+    max_completion_tokens: req.max_completion_tokens ?? req.max_output_tokens ?? null,
+    reasoning_effort: req.reasoning_effort ?? ((req.reasoning ?? {}) as Json).effort ?? null,
     prompt_chars: promptChars,
   };
 }
@@ -79,17 +82,23 @@ export function summarizeOpenAiResponse(resBody: string | null | undefined): Jso
   const choice = Array.isArray(res.choices) ? (res.choices[0] as Json | undefined) : undefined;
   const message = (choice?.message ?? {}) as Json;
   const toolCalls = Array.isArray(message.tool_calls) ? (message.tool_calls as Array<Json>) : [];
+  // Responses API: function_call em `output`, usage com input_tokens/output_tokens.
+  const output = Array.isArray(res.output) ? (res.output as Array<Json>) : null;
   const usage = (res.usage ?? {}) as Json;
-  const promptDetails = (usage.prompt_tokens_details ?? {}) as Json;
-  const completionDetails = (usage.completion_tokens_details ?? {}) as Json;
-  const prompt = num(usage.prompt_tokens);
-  const completion = num(usage.completion_tokens);
+  const promptDetails = (usage.prompt_tokens_details ?? usage.input_tokens_details ?? {}) as Json;
+  const completionDetails = (usage.completion_tokens_details ?? usage.output_tokens_details ?? {}) as Json;
+  const prompt = num(usage.prompt_tokens) ?? num(usage.input_tokens);
+  const completion = num(usage.completion_tokens) ?? num(usage.output_tokens);
+  const toolNames = output
+    ? output.filter((o) => o?.type === "function_call").map((o) => String(o.name ?? ""))
+    : toolCalls.map((t) => String(((t?.function ?? {}) as Json).name ?? ""));
+  const finish = output
+    ? (toolNames.length ? "tool_calls" : res.status === "incomplete" ? "length" : res.status ?? null)
+    : choice?.finish_reason ?? null;
   return {
     model: res.model ?? null,
-    finish_reason: choice?.finish_reason ?? null,
-    tool_calls: toolCalls
-      .map((t) => String(((t?.function ?? {}) as Json).name ?? ""))
-      .filter(Boolean),
+    finish_reason: finish,
+    tool_calls: toolNames.filter(Boolean),
     usage: {
       prompt_tokens: prompt,
       cached_tokens: num(promptDetails.cached_tokens) ?? 0,

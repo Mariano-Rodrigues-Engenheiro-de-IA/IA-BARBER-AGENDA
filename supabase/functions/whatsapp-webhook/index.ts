@@ -100,6 +100,24 @@ import {
 // PROVIDER TRINKS — módulo isolado (extraído em jul/2026 na mesma linha do
 // Frizzar/AppBarber). Nada de Trinks deve morar neste arquivo.
 import { compactTraceBodies, sumOpenAiTotalTokens } from "./trace-compact.ts";
+import { chatCompletionViaResponses } from "./openai-responses.ts";
+
+// Chamada única ao modelo de chat. Com AI_USE_RESPONSES (padrão), o body de Chat
+// Completions é traduzido pra /v1/responses e a resposta volta no formato de Chat
+// Completions — permite raciocínio + function tools (exigência do GPT-5.4+/GPT-6).
+const AI_USE_RESPONSES = (Deno.env.get("OPENAI_USE_RESPONSES") ?? "true").trim().toLowerCase() !== "false";
+const AI_REASONING_EFFORT = (Deno.env.get("OPENAI_REASONING_EFFORT") || "low").trim();
+function aiChatFetch(chatEndpoint: string, apiKey: string, body: string, signal?: AbortSignal): Promise<Response> {
+  if (AI_USE_RESPONSES) {
+    return chatCompletionViaResponses(apiKey, body, { reasoningEffort: AI_REASONING_EFFORT, signal });
+  }
+  return fetch(chatEndpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body,
+    signal,
+  });
+}
 import {
   isPlausibleTenantWebhookSecret,
   scopedOwnerDigits,
@@ -5607,13 +5625,8 @@ async function classifyPendingBookings(params: {
 
   try {
     const ctrl = new AbortController();
-    const to = setTimeout(() => ctrl.abort(), 8000);
-    const resp = await fetch(aiEndpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${aiAuthKey}`, "Content-Type": "application/json" },
-      body,
-      signal: ctrl.signal,
-    });
+    const to = setTimeout(() => ctrl.abort(), 15000); // 8s→15s: com raciocínio "low" (Responses) o classificador pode passar de 8s
+    const resp = await aiChatFetch(aiEndpoint, aiAuthKey, body, ctrl.signal);
     clearTimeout(to);
     if (!resp.ok) {
       console.warn(`[MultiBookingGuard] classifier HTTP ${resp.status}`);
@@ -5824,10 +5837,15 @@ async function callAIAgent(
   // ⚠️ gpt-5.4-mini / GPT-6 no /v1/chat/completions só aceitam function tools com
   // reasoning_effort "none" (400 "Function tools with reasoning_effort are not
   // supported"). Por isso todos os reasoning_effort deste arquivo são "none".
-  const modelUsed = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-5.4-mini").trim();
+  // 14/12/2026: a análise antes/depois (6 barbearias) mostrou que o 5.4-mini sem
+  // raciocínio age sem o cliente escolher e entende errado o pedido. Agora as
+  // chamadas vão pela Responses API (adaptador ./openai-responses.ts) com o
+  // esforço de OPENAI_REASONING_EFFORT (padrão "low"), que substitui o "none"
+  // dos bodies. OPENAI_USE_RESPONSES=false volta pro Chat Completions puro.
+  const modelUsed = (Deno.env.get("OPENAI_CHAT_MODEL") || "gpt-6-luna").trim();
   const aiEndpoint = "https://api.openai.com/v1/chat/completions";
   const aiAuthKey = OPENAI_API_KEY;
-  console.log(`AI provider: OpenAI direct, model: ${modelUsed}`);
+  console.log(`AI provider: OpenAI ${AI_USE_RESPONSES ? `Responses (effort=${AI_REASONING_EFFORT})` : "chat/completions"}, model: ${modelUsed}`);
 
   // Retry transient upstream errors com backoff exponencial.
   // Caso real 14/09 (554484015099): a borda respondeu 520 (erro de Cloudflare,
@@ -5841,14 +5859,7 @@ async function callAIAgent(
     let lastBody = "";
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const resp = await fetch(aiEndpoint, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${aiAuthKey}`,
-            "Content-Type": "application/json",
-          },
-          body,
-        });
+        const resp = await aiChatFetch(aiEndpoint, aiAuthKey, body);
         if (resp.ok || !isTransientAIStatus(resp.status)) return resp;
         lastStatus = resp.status;
         // Drain body to free socket (guardamos o texto pro log final)
