@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery } from "@tanstack/react-query";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Switch } from "@/components/ui/switch";
-import { LayoutDashboard, MessageCircle, LogOut, Smartphone, Bot, TestTube2, Wrench, Wallet, ClipboardList } from "lucide-react";
+import { LayoutDashboard, MessageCircle, LogOut, Smartphone, Bot, TestTube2, Wrench, Wallet, ClipboardList, BellRing } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { postLogoutRedirect, cameFromCrm } from "@/lib/crm-origin";
@@ -22,6 +22,7 @@ const NAV: NavItem[] = [
   { to: "/app/simulator", icon: TestTube2, label: "Simulador", module: "simulator" },
   { to: "/app/connection", icon: Smartphone, label: "Conexão", module: "connection" },
   { to: "/app/billing", icon: Wallet, label: "Cobrança", module: "billing" },
+  { to: "/app/reminders", icon: BellRing, label: "Lembretes", module: "billing" },
 ];
 
 function SidebarNavItem({ item, extraVisible = true }: { item: NavItem; extraVisible?: boolean }) {
@@ -57,9 +58,9 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data } = await supabase.from("tenants")
-        .select("id,name,agent_paused,logo_url,api_provider,celcash_enabled,account_type")
+        .select("id,name,agent_paused,logo_url,api_provider,celcash_enabled,account_type,reminders_enabled")
         .eq("id", tenantId!).single();
-      return data as { id: string; name: string; agent_paused: boolean; logo_url: string | null; api_provider: string | null; celcash_enabled: boolean | null; account_type: string | null } | null;
+      return data as unknown as { id: string; name: string; agent_paused: boolean; logo_url: string | null; api_provider: string | null; celcash_enabled: boolean | null; account_type: string | null; reminders_enabled: boolean | null } | null;
     },
   });
 
@@ -156,7 +157,9 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
               key={i.to}
               item={i}
               extraVisible={
-                i.module === "billing"
+                i.to === "/app/reminders"
+                  ? !!tenant?.reminders_enabled
+                  : i.module === "billing"
                   ? !!tenant?.celcash_enabled
                   : i.to === "/app/briefing"
                     ? tenant?.account_type === "self_service"

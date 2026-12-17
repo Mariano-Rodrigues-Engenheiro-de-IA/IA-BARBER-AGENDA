@@ -411,6 +411,8 @@ export default function TenantFormPage() {
     appbarber_base_url: "",
     bemp_domain: "",
     bemp_token: "",
+    bemp_v2_token: "",
+    reminders_enabled: false,
     booking_link: "",
     uazapi_url: "",
     uazapi_token: "",
@@ -450,6 +452,8 @@ export default function TenantFormPage() {
         appbarber_base_url: (existing as any).appbarber_base_url ?? "",
         bemp_domain: (existing as any).bemp_domain ?? "",
         bemp_token: (existing as any).bemp_token ?? "",
+        bemp_v2_token: (existing as any).bemp_v2_token ?? "",
+        reminders_enabled: (existing as any).reminders_enabled ?? false,
         booking_link: (existing as any).booking_link ?? "",
         uazapi_url: existing.uazapi_url ?? "",
         uazapi_token: existing.uazapi_token ?? "",
@@ -1163,6 +1167,30 @@ export default function TenantFormPage() {
                     <p className="text-xs text-muted-foreground">
                       Solicitado dentro da plataforma Bemp (menu AJUDA). Será enviado como <code>Authorization: Token …</code>.
                     </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="bemp_v2_token">Token API v2 (lembretes)</Label>
+                    <Input
+                      id="bemp_v2_token"
+                      type={showApiKey ? "text" : "password"}
+                      value={(form as any).bemp_v2_token || ""}
+                      onChange={(e) => handleChange("bemp_v2_token" as any, e.target.value)}
+                      placeholder="bemp_..."
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Token de acesso da organização criado pelo dono da conta no painel da Bemp (API v2). Usado só pelo lembrete de agendamento para ler a agenda do dia.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label htmlFor="reminders_enabled">Lembrete de agendamento</Label>
+                      <p className="text-xs text-muted-foreground">Mostra a aba "Lembretes" no painel do cliente.</p>
+                    </div>
+                    <Switch
+                      id="reminders_enabled"
+                      checked={!!(form as any).reminders_enabled}
+                      onCheckedChange={(v) => handleChange("reminders_enabled" as any, v)}
+                    />
                   </div>
                 </div>
               )}
