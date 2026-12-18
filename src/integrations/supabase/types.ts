@@ -240,6 +240,129 @@ export type Database = {
         }
         Relationships: []
       }
+      appointment_reminder_config: {
+        Row: {
+          active: boolean
+          created_at: string
+          hours_before: number
+          last_error: string | null
+          last_evaluated_at: string | null
+          message_template: string
+          min_lead_minutes: number
+          salon_id: number | null
+          send_window_end: string
+          send_window_start: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          hours_before?: number
+          last_error?: string | null
+          last_evaluated_at?: string | null
+          message_template?: string
+          min_lead_minutes?: number
+          salon_id?: number | null
+          send_window_end?: string
+          send_window_start?: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          hours_before?: number
+          last_error?: string | null
+          last_evaluated_at?: string | null
+          message_template?: string
+          min_lead_minutes?: number
+          salon_id?: number | null
+          send_window_end?: string
+          send_window_start?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_reminder_config_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      appointment_reminders: {
+        Row: {
+          appointment_id: string
+          created_at: string
+          customer_name: string | null
+          error_message: string | null
+          id: string
+          message_text: string
+          phone_e164: string
+          professional_name: string | null
+          provider: string
+          reminder_kind: string
+          salon_name: string | null
+          scheduled_at: string
+          sent_at: string | null
+          service_names: string | null
+          start_time: string
+          status: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          appointment_id: string
+          created_at?: string
+          customer_name?: string | null
+          error_message?: string | null
+          id?: string
+          message_text: string
+          phone_e164: string
+          professional_name?: string | null
+          provider?: string
+          reminder_kind?: string
+          salon_name?: string | null
+          scheduled_at?: string
+          sent_at?: string | null
+          service_names?: string | null
+          start_time: string
+          status?: string
+          tenant_id: string
+        }
+        Update: {
+          appointment_id?: string
+          created_at?: string
+          customer_name?: string | null
+          error_message?: string | null
+          id?: string
+          message_text?: string
+          phone_e164?: string
+          professional_name?: string | null
+          provider?: string
+          reminder_kind?: string
+          salon_name?: string | null
+          scheduled_at?: string
+          sent_at?: string | null
+          service_names?: string | null
+          start_time?: string
+          status?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "appointment_reminders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -1285,6 +1408,7 @@ export type Database = {
           archived_at: string | null
           bemp_domain: string | null
           bemp_token: string | null
+          bemp_v2_token: string | null
           booking_link: string | null
           celcash_enabled: boolean
           celcash_env: string
@@ -1315,6 +1439,7 @@ export type Database = {
           onebeleza_token: string | null
           openai_api_key: string | null
           phone: string | null
+          reminders_enabled: boolean
           slug: string
           status: Database["public"]["Enums"]["tenant_status"]
           student_briefing: Json | null
@@ -1345,6 +1470,7 @@ export type Database = {
           archived_at?: string | null
           bemp_domain?: string | null
           bemp_token?: string | null
+          bemp_v2_token?: string | null
           booking_link?: string | null
           celcash_enabled?: boolean
           celcash_env?: string
@@ -1375,6 +1501,7 @@ export type Database = {
           onebeleza_token?: string | null
           openai_api_key?: string | null
           phone?: string | null
+          reminders_enabled?: boolean
           slug: string
           status?: Database["public"]["Enums"]["tenant_status"]
           student_briefing?: Json | null
@@ -1404,6 +1531,7 @@ export type Database = {
           archived_at?: string | null
           bemp_domain?: string | null
           bemp_token?: string | null
+          bemp_v2_token?: string | null
           booking_link?: string | null
           celcash_enabled?: boolean
           celcash_env?: string
@@ -1434,6 +1562,7 @@ export type Database = {
           onebeleza_token?: string | null
           openai_api_key?: string | null
           phone?: string | null
+          reminders_enabled?: boolean
           slug?: string
           status?: Database["public"]["Enums"]["tenant_status"]
           student_briefing?: Json | null
