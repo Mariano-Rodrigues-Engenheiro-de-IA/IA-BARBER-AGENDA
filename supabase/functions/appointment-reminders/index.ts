@@ -217,6 +217,56 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
+  // ── MODO TESTE (só admin logado) ─────────────────────────────────────────
+  // POST { test_phone, tenant_id } com Authorization: Bearer <JWT do admin>.
+  // Busca a agenda real das próximas 48h, monta a mensagem do 1º agendamento
+  // com o texto configurado e manda SÓ para test_phone. Não grava fila nem
+  // histórico e não fala com nenhum cliente.
+  let body: any = null;
+  if (req.method === "POST") {
+    try { body = await req.clone().json(); } catch { body = null; }
+  }
+  if (body?.test_phone) {
+    const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    const { data: userData } = await supabase.auth.getUser(jwt);
+    const uid = userData?.user?.id;
+    const { data: isAdmin } = uid ? await supabase.rpc("has_role", { _user_id: uid, _role: "admin" }) : { data: false };
+    if (!isAdmin) return json({ ok: false, error: "teste só para admin logado" }, 403);
+
+    const tenantId = String(body.tenant_id || "");
+    const { data: t } = await supabase.from("tenants").select("id, name, bemp_v2_token, uazapi_url, uazapi_token").eq("id", tenantId).maybeSingle();
+    const { data: cfg } = await supabase.from("appointment_reminder_config").select("*").eq("tenant_id", tenantId).maybeSingle();
+    if (!t?.bemp_v2_token) return json({ ok: false, error: "empresa sem token Bemp v2" }, 400);
+    const now = new Date();
+    let appts: ReminderAppointment[] = [];
+    try {
+      appts = await fetchBempAppointments(String(t.bemp_v2_token).trim(), now.toISOString(), new Date(now.getTime() + 48 * 3600_000).toISOString(), cfg?.salon_id ?? null);
+    } catch (e: any) {
+      return json({ ok: false, step: "bemp", error: String(e?.message ?? e) }, 502);
+    }
+    const withPhone = appts.filter((a) => a.phone_e164);
+    const sample = withPhone[0] ?? appts[0];
+    if (!sample) return json({ ok: true, appointments_found: 0, sent: false, note: "nenhum agendamento nas próximas 48h" });
+    const template = cfg?.message_template || "Oi {nome}! Passando pra lembrar do seu horário {data} às {horario} com {profissional} ({servico}).";
+    const text = `[TESTE — lembrete que iria para ${sample.customer_name ?? "cliente"} ${sample.phone_e164 ?? "(sem telefone)"}]\n\n` + renderReminder(template, sample, now);
+    const uazapiUrl = t.uazapi_url || Deno.env.get("UAZAPI_URL");
+    const uazapiToken = t.uazapi_token || Deno.env.get("UAZAPI_TOKEN");
+    const res = await fetch(`${uazapiUrl}/send/text`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", token: uazapiToken! },
+      body: JSON.stringify({ number: String(body.test_phone).replace(/\D/g, ""), text }),
+    });
+    return json({
+      ok: res.ok,
+      appointments_found: appts.length,
+      with_phone: withPhone.length,
+      first_start: sample.start_time,
+      sent_to: String(body.test_phone).replace(/\D/g, ""),
+      text,
+      uazapi_status: res.status,
+    });
+  }
+
   // Mesmo padrão do process-celcash-billing-queue. Fail-closed.
   const apikey = req.headers.get("apikey") ?? "";
   const expectedKeys = [Deno.env.get("SUPABASE_PUBLISHABLE_KEY"), Deno.env.get("SUPABASE_ANON_KEY")].filter((k): k is string => !!k);
