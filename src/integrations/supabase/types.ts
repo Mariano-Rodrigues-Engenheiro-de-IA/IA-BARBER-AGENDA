@@ -244,6 +244,7 @@ export type Database = {
         Row: {
           active: boolean
           created_at: string
+          daily_limit: number | null
           hours_before: number
           last_error: string | null
           last_evaluated_at: string | null
@@ -259,6 +260,7 @@ export type Database = {
         Insert: {
           active?: boolean
           created_at?: string
+          daily_limit?: number | null
           hours_before?: number
           last_error?: string | null
           last_evaluated_at?: string | null
@@ -273,6 +275,7 @@ export type Database = {
         Update: {
           active?: boolean
           created_at?: string
+          daily_limit?: number | null
           hours_before?: number
           last_error?: string | null
           last_evaluated_at?: string | null
