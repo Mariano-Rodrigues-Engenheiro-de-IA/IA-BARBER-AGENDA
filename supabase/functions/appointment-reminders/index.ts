@@ -263,6 +263,16 @@ Deno.serve(async (req) => {
       appointments_found: appts.length,
       with_phone: withPhone.length,
       used_own_appointment: !!own,
+      // Diagnóstico (só admin): agenda das próximas 48h, telefone mascarado.
+      agenda: appts.map((a) => ({
+        id: a.id,
+        start: a.start_time,
+        status: a.status,
+        profissional: a.professional_name,
+        servico: a.service_names.join(" + "),
+        cliente: a.customer_name,
+        tel_final: a.phone_e164 ? a.phone_e164.slice(-4) : null,
+      })),
       first_start: sample.start_time,
       sent_to: String(body.test_phone).replace(/\D/g, ""),
       text,
