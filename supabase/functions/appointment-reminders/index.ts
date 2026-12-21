@@ -245,7 +245,9 @@ Deno.serve(async (req) => {
       return json({ ok: false, step: "bemp", error: String(e?.message ?? e) }, 502);
     }
     const withPhone = appts.filter((a) => a.phone_e164);
-    const sample = withPhone[0] ?? appts[0];
+    // Se o número de teste tem agendamento próprio, usa ele (teste ponta a ponta).
+    const own = withPhone.find((a) => tolerantPhoneMatch(a.phone_e164!, String(body.test_phone)));
+    const sample = own ?? withPhone[0] ?? appts[0];
     if (!sample) return json({ ok: true, appointments_found: 0, sent: false, note: "nenhum agendamento nas próximas 48h" });
     const template = cfg?.message_template || "Oi {nome}! Passando pra lembrar do seu horário {data} às {horario} com {profissional} ({servico}).";
     const text = `[TESTE — lembrete que iria para ${sample.customer_name ?? "cliente"} ${sample.phone_e164 ?? "(sem telefone)"}]\n\n` + renderReminder(template, sample, now);
@@ -260,6 +262,7 @@ Deno.serve(async (req) => {
       ok: res.ok,
       appointments_found: appts.length,
       with_phone: withPhone.length,
+      used_own_appointment: !!own,
       first_start: sample.start_time,
       sent_to: String(body.test_phone).replace(/\D/g, ""),
       text,
