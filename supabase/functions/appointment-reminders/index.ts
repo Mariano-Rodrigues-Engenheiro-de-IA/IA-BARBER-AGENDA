@@ -89,8 +89,23 @@ async function evaluateTenant(supabase: any, cfg: any, now: Date): Promise<{ que
     .limit(1);
   let slot = Math.max(now.getTime(), lastPending?.[0] ? new Date(lastPending[0].scheduled_at).getTime() + SEND_GAP_MIN_MS : 0);
 
+  // Limite diário (opcional): conta os lembretes já enfileirados hoje (dia de Brasília).
+  const dailyLimit = cfg.daily_limit == null ? null : Math.max(0, Number(cfg.daily_limit) || 0);
+  let usedToday = 0;
+  if (dailyLimit != null) {
+    const brtMidnight = new Date(new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 10) + "T03:00:00Z");
+    const { count } = await supabase
+      .from("appointment_reminders")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", cfg.tenant_id)
+      .gte("created_at", brtMidnight.toISOString())
+      .neq("status", "skipped");
+    usedToday = count ?? 0;
+  }
+
   let queued = 0;
   for (const a of appts) {
+    if (dailyLimit != null && usedToday + queued >= dailyLimit) break;
     if (!a.id || !a.phone_e164 || !ACTIVE_STATUSES.includes(a.status)) continue;
     if (!isReminderDue(a.start_time, now, hoursBefore, Number(cfg.min_lead_minutes) || 0)) continue;
     const { error } = await supabase.from("appointment_reminders").insert({
