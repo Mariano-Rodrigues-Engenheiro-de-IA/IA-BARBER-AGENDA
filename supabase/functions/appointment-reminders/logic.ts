@@ -105,7 +105,7 @@ export function renderReminder(template: string, appt: ReminderAppointment, now:
     out = out.replace(new RegExp(`\\{\\{${k}\\}\\}|\\{${k}\\}`, "gi"), v);
   }
   // "Oi !" quando não tem nome -> "Oi!"
-  return out.replace(/\s+([!,.?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+  return out.replace(/\s+([!,.?)])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
 }
 
 /** Converte um item de GET /api/v2/appointments da Bemp. */
@@ -115,10 +115,10 @@ export function fromBempV2(a: any): ReminderAppointment {
     id: String(a?.id ?? ""),
     status: String(a?.status ?? ""),
     start_time: String(a?.start_time ?? ""),
-    salon_name: a?.salon?.name ?? null,
-    professional_name: a?.professional?.name ?? null,
-    service_names: Array.isArray(a?.services) ? a.services.map((s: any) => String(s?.name ?? "")).filter(Boolean) : [],
-    customer_name: c?.name ?? null,
+    salon_name: a?.salon?.name ? String(a.salon.name).trim() : null,
+    professional_name: a?.professional?.name ? String(a.professional.name).trim() : null,
+    service_names: Array.isArray(a?.services) ? a.services.map((s: any) => String(s?.name ?? "").trim()).filter(Boolean) : [],
+    customer_name: c?.name ? String(c.name).trim() : null,
     phone_e164: phoneFromParts(c?.phone_country_code, c?.phone_area_code, c?.phone_number),
   };
 }

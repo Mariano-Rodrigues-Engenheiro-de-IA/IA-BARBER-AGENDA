@@ -59,8 +59,8 @@ describe("mensagem", () => {
     status: "open",
     start_time: "2026-12-17T13:30:00-03:00",
     salon: { id: 3, name: "Don Castro Recreio" },
-    professional: { id: 7, name: "Alan" },
-    services: [{ id: 1, name: "Corte" }, { id: 2, name: "Barba" }],
+    professional: { id: 7, name: "Alan " },
+    services: [{ id: 1, name: "Corte " }, { id: 2, name: "Barba" }],
     customer: { id: 5, name: "Pedro Augusto Silva", phone_country_code: "55", phone_area_code: "21", phone_number: "999987582" },
   });
 
