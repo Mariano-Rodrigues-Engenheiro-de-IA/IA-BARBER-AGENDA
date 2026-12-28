@@ -12261,7 +12261,8 @@ function buildSystemPrompt(
 - Nome a usar nas mensagens: ${isUsable ? firstName : "NÃO use nome — atenda de forma neutra, sem gírias de gênero"}
 
 Regras de uso do nome:
-- Prioridade: nome confirmado pelo cliente > nome do CRM > nenhum. NUNCA use o pushName do WhatsApp para se dirigir ao cliente nem para cadastrar — ele é só metadado.
+- Prioridade: nome confirmado pelo cliente > nome do CRM > nenhum. NUNCA use o pushName do WhatsApp para se dirigir ao cliente — para conversar ele é só metadado.
+- Para CADASTRAR o cliente, siga o prompt do estabelecimento: se ele mandar cadastrar com o nome do WhatsApp, use o pushName acima quando ele NÃO estiver marcado como inválido. Se o pushName for inválido ou não estiver disponível, siga o que o prompt do estabelecimento manda para esse caso.
 - Se houver nome válido, use o PRIMEIRO NOME quando soar natural (ex: "Oi, ${firstName || "Fulano"}!"). Não force em toda mensagem.
 - Use o nome válido para inferir gênero conforme as regras do prompt do estabelecimento.
 - Se NÃO houver nome válido e o cliente perguntar "você sabe meu nome?", você pode (opcionalmente) citar o pushName apenas como dica e PEDIR CONFIRMAÇÃO (ex: "Vi um '${senderUsable ? cleanedSender : "—"}' aqui, é você mesmo?"). NUNCA assuma como verdadeiro.
